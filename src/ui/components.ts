@@ -1,7 +1,8 @@
 import { h } from './dom';
 import { go, parseRoute, rememberPosition } from './router';
 import { errMsg } from '../core/util';
-import type { MediaItem } from '../core/types';
+import { openPlayer } from './player-view';
+import type { MediaDetails, MediaItem } from '../core/types';
 
 const ICONS: Record<string, string> = {
   home: 'M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z',
@@ -32,22 +33,42 @@ export function button(label: string, onClick: () => unknown, cls = '', ic?: str
   return h('button', { class: 'btn focusable ' + cls, onclick: onClick }, ic ? icon(ic) : null, h('span', {}, label));
 }
 
+// Sport status: Live / Ended words get their own colour; anything else (a start time) is shown as written.
+const LIVE = /live|مباشر|جاري|الآن|en direct|in progress|^\d+'$/i;
+const ENDED = /ended|finished|انتهت|انتهى|^ft$|full.?time|terminé/i;
+
 export function card(item: MediaItem, addonId: string, progress?: number): HTMLButtonElement {
+  const kind = item.type;
   const img = h('img', { alt: '', loading: 'lazy', decoding: 'async' });
   img.onerror = () => { img.style.visibility = 'hidden'; };
   if (item.poster) img.src = item.poster;
   const key = addonId + '|' + item.id;
   const open = () => {
     rememberPosition(key);
-    go('details', { addon: addonId, id: item.id, from: parseRoute().name }); // from: Back label + nav highlight
+    // Matches and channels play at once; an episode opens its show's page with that episode selected.
+    if (kind === 'sport' || kind === 'live') { openPlayer({ addonId, item: item as MediaDetails }); return; }
+    const params: Record<string, string> = { addon: addonId, id: (kind === 'episode' && item.series && item.series.id) || item.id, from: parseRoute().name };
+    if (kind === 'episode') params.ep = item.id;
+    go('details', params); // from: Back label + nav highlight
   };
-  return h('button', { class: 'card focusable', title: item.title, 'data-key': key, onclick: open },
+  // A match without its own picture: "logo VS logo" from the two teams.
+  const teams = item.teams || [];
+  const vs = !item.poster && teams.length >= 2 ? h('div', { class: 'vs' }, ...teams.slice(0, 2).map((t, i) => {
+    const logo = h('img', { alt: '', loading: 'lazy' });
+    logo.onerror = () => { logo.style.visibility = 'hidden'; };
+    if (t.logo) logo.src = t.logo;
+    return h('div', { class: 'vs-team' + (i ? ' second' : '') }, logo, h('span', {}, t.name || ''));
+  }), h('b', { class: 'vs-word' }, 'VS')) : null;
+  const status = kind === 'sport' && item.status ? h('div', { class: 'card-badge' + (LIVE.test(item.status) ? ' live' : ENDED.test(item.status) ? ' ended' : '') }, item.status) : null;
+  const title = kind === 'episode' && item.episode != null ? 'E' + item.episode + ' · ' + item.title : item.title;
+  const sub = kind === 'episode' ? item.series && item.series.title : kind === 'sport' ? item.competition : kind === 'live' ? item.group : item.year ? String(item.year) : '';
+  return h('button', { class: 'card focusable card-' + kind, title, 'data-key': key, onclick: open },
     h('div', { class: 'poster' },
-      h('div', { class: 'poster-fallback' }, item.title.charAt(0).toUpperCase()),
-      img,
+      vs || h('div', { class: 'poster-fallback' }, title.charAt(0).toUpperCase()),
+      vs ? null : img, status,
       progress != null ? h('div', { class: 'progress' }, h('i', { style: { width: Math.round(progress * 100) + '%' } })) : null),
-    h('div', { class: 'card-title' }, item.title),
-    item.year ? h('div', { class: 'card-sub' }, String(item.year)) : null);
+    h('div', { class: 'card-title' }, title),
+    sub ? h('div', { class: 'card-sub' }, sub) : null);
 }
 
 export function row(title: string, cards: HTMLElement[], action?: Node): HTMLElement {

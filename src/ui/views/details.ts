@@ -39,8 +39,12 @@ export async function renderDetails(el: HTMLElement, ctx: ViewContext) {
     ((a.e.episode == null ? a.i : a.e.episode) - (b.e.episode == null ? b.i : b.e.episode)) || a.i - b.i).map((x) => x.e);
   const prev = await library.getProgress(addonId, d.id);
   const resumeEp = prev && prev.episodeId ? eps.filter((e) => e.id === prev.episodeId)[0] : undefined;
-  const firstEp = resumeEp || eps[eps.length - 1]; // a show starts at its latest episode
-  const playLabel = prev && (resumeEp || !eps.length)
+  // Opened from an episode card (?ep=): that episode is selected and played first.
+  const same = (a: string, b: string) => a.replace(/^https?:\/\/(www\.)?/, '').replace(/[/#]+$/, '') === b.replace(/^https?:\/\/(www\.)?/, '').replace(/[/#]+$/, '');
+  const asked = ctx.route.params.ep;
+  const askedEp = asked ? eps.filter((e) => same(e.id, asked))[0] || (!eps.length && !same(asked, d.id) ? { id: asked, title: d.title } as Episode : undefined) : undefined;
+  const firstEp = askedEp || resumeEp || eps[eps.length - 1]; // a show starts at its latest episode
+  const playLabel = askedEp ? 'Play ' + epLabel(askedEp) : prev && (resumeEp || !eps.length)
     ? 'Resume ' + (resumeEp ? epLabel(resumeEp) + ' ' : '') + 'at ' + fmtTime(prev.position)
     : eps.length ? 'Play latest episode' : 'Play';
   const play = button(playLabel, () => openPlayer({ addonId, item: d, episode: firstEp }), 'btn-primary', 'play');
@@ -63,7 +67,10 @@ export async function renderDetails(el: HTMLElement, ctx: ViewContext) {
         h('div', { class: 'meta' }, [d.year, d.type, eps.length ? eps.length + ' episodes' : ''].filter(Boolean).join(' · ')),
         h('div', {}, ...(d.tags || []).map((t) => h('span', { class: 'tag' }, t))),
         h('div', { class: 'actions' }, play, fav)))));
-  if (d.plot) el.appendChild(h('div', { class: 'section' }, h('p', { class: 'plot' }, d.plot)));
+  // The show's plot; an episode in focus shows its own (or the show's when it has none).
+  const plotEl = h('p', { class: 'plot' }, d.plot || '');
+  if (d.plot || eps.some((e) => e.plot)) el.appendChild(h('div', { class: 'section' }, plotEl));
+  let askedCard: HTMLElement | null = null;
 
   if (eps.length) {
     // One row per season; every episode shows the show's poster (or its own, if the addon gives one).
@@ -77,10 +84,13 @@ export async function renderDetails(el: HTMLElement, ctx: ViewContext) {
       const src = e.poster || d.poster;
       if (src) img.src = src;
       const label = (e.episode != null ? 'E' + e.episode + ' · ' : '') + e.title;
-      return h('button', { class: 'card focusable episode-card', title: label, onclick: () => openPlayer({ addonId, item: d, episode: e }) },
+      const c = h('button', { class: 'card focusable episode-card' + (e === askedEp ? ' selected' : ''), title: label, onclick: () => openPlayer({ addonId, item: d, episode: e }),
+        onfocus: () => { plotEl.textContent = e.plot || d.plot || ''; } },
         h('div', { class: 'poster' }, h('div', { class: 'poster-fallback' }, e.episode != null ? 'E' + e.episode : '•'), img,
           resumeEp === e ? h('div', { class: 'progress' }, h('i', { style: { width: Math.round((prev!.position / prev!.duration) * 100) + '%' } })) : null),
         h('div', { class: 'card-title' }, label));
+      if (e === askedEp) askedCard = c;
+      return c;
     };
     seasons.forEach((s) => {
       const list = eps.filter((e) => seasonOf(e) === s);
@@ -88,5 +98,6 @@ export async function renderDetails(el: HTMLElement, ctx: ViewContext) {
       el.appendChild(row(named ? named.seasonName! : s ? 'Season ' + s : 'Specials', list.map(epCard)));
     });
   }
-  focusFirst(play.parentElement!);
+  if (askedCard) { (askedCard as HTMLElement).focus(); (askedCard as HTMLElement).scrollIntoView({ block: 'center', inline: 'center' }); }
+  else focusFirst(play.parentElement!);
 }

@@ -1,10 +1,11 @@
 // Host API level. Bump when the addon API changes incompatibly
 // (same role as Kodi's xbmc.python version or CloudStream's apiVersion).
 export const HOST_API_VERSION = 1;
-export const APP_VERSION = '0.2.41';
+export const APP_VERSION = '0.2.42';
 
 export type AddonType = 'provider' | 'extractor';
-export type TvType = 'movie' | 'series' | 'anime' | 'live' | 'other';
+// episode: a card for one episode (opens its show's page). sport: a match. live: a TV channel (both play at once).
+export type TvType = 'movie' | 'series' | 'episode' | 'anime' | 'sport' | 'live' | 'other';
 
 export interface AddonSetting {
   id: string;
@@ -47,6 +48,18 @@ export interface MediaItem {
   poster?: string;
   type: TvType;
   year?: number;
+  plot?: string;
+  // type 'episode': its show (id = the show page Fanoos opens, with this episode selected) and its numbers.
+  series?: { id?: string; title?: string; poster?: string };
+  season?: number;
+  episode?: number;
+  // type 'sport': the two teams (Fanoos draws "logo VS logo" when there is no poster), competition and status
+  // (a start time, or words like Live / Ended).
+  teams?: { name?: string; logo?: string }[];
+  competition?: string;
+  status?: string;
+  // type 'live': the channel's group (News, Sport, Kids…).
+  group?: string;
 }
 
 export interface HomeSection {
@@ -70,6 +83,7 @@ export interface Episode {
   seasonName?: string; // the season's own title on the site, e.g. "Season One" or "الموسم الاول"
   episode?: number;
   poster?: string;
+  plot?: string; // none: the show's plot
 }
 
 export interface MediaDetails extends MediaItem {

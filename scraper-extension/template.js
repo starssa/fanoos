@@ -332,11 +332,44 @@ function scraperEngine() {
     return joined(first, f, one);
   }
 
+  // The fields a card can have (rules.kind says which the scraper offers): read whichever are set.
+  var CARD_KEYS = ['title', 'link', 'poster', 'plot', 'watch', 'number', 'season', 'seriesTitle', 'seriesPoster', 'seriesLink',
+    'team1', 'logo1', 'team2', 'logo2', 'competition', 'status', 'group'];
+  function digits(v) { var m = /\d+/.exec(v || ''); return m ? parseInt(m[0], 10) : undefined; }
+  // One card → a Fanoos item of the row's kind (movie, series, episode, sport, live).
+  function cardItem(v, url, kind) {
+    var A = function (u) { return u ? abs(u, url) : undefined; };
+    var x = { id: abs(v.link, url), title: v.title || '', poster: A(v.poster), type: kind };
+    if (v.plot) x.plot = v.plot;
+    if (kind === 'movie' && (v.watch || v.plot)) { // carried to load() / loadLinks() in the id: they only get the id back
+      var extra = {};
+      if (v.watch) extra.w = abs(v.watch, url);
+      if (v.plot) extra.p = v.plot;
+      x.id += '#fanoos=' + encodeURIComponent(JSON.stringify(extra));
+    }
+    if (kind === 'episode') {
+      x.episode = digits(v.number) || epNumber(v.title) || undefined;
+      x.season = digits(v.season);
+      x.series = { id: A(v.seriesLink), title: v.seriesTitle || undefined, poster: A(v.seriesPoster) };
+      if (!x.poster) x.poster = x.series.poster; // an episode without its own picture: the show's poster
+    }
+    if (kind === 'sport') {
+      if (v.team1 || v.team2 || v.logo1 || v.logo2) x.teams = [{ name: v.team1 || undefined, logo: A(v.logo1) }, { name: v.team2 || undefined, logo: A(v.logo2) }];
+      if (!x.title && (v.team1 || v.team2)) x.title = (v.team1 || '?') + ' vs ' + (v.team2 || '?');
+      if (v.competition) x.competition = v.competition;
+      if (v.status) x.status = v.status;
+    }
+    if (kind === 'live' && v.group) x.group = v.group;
+    if (!x.title) x.title = v.link;
+    return x;
+  }
+
   // strict: a Home row's first page must have cards; say why when it doesn't.
   function list(url, rules, strict, onHtml) {
+    var keys = CARD_KEYS.filter(function (k) { return rules[k]; }), kind = rules.kind || C.type || 'movie';
     return get(url).then(function (html) {
       if (onHtml) onHtml(html);
-      return select(html, rules.item, subsOf([rules.title, rules.link, rules.poster])).then(function (items) {
+      return select(html, rules.item, subsOf(keys.map(function (k) { return rules[k]; }))).then(function (items) {
         if (strict && !items.length) {
           throw new Error('Downloaded ' + url + ' but no cards match "' + rules.item + '". ' +
             (/<a\s[^>]*href/i.test(html) && html.length > 5000
@@ -344,9 +377,10 @@ function scraperEngine() {
               : 'The page is almost empty: this site builds its pages with JavaScript, which addons cannot run.'));
         }
         return Promise.all(items.map(function (it) {
-          return Promise.all([field(it, rules.title, 0), field(it, rules.link, 1), field(it, rules.poster, 2)]).then(function (v) {
-            if (!v[1]) return null;
-            return { id: abs(v[1], url), title: v[0] || v[1], poster: v[2] ? abs(v[2], url) : undefined, type: C.type || 'movie' };
+          return Promise.all(keys.map(function (k, i) { return field(it, rules[k], i); })).then(function (vals) {
+            var v = {};
+            keys.forEach(function (k, i) { v[k] = vals[i]; });
+            return v.link ? cardItem(v, url, kind) : null;
           });
         }));
       });
@@ -426,12 +460,14 @@ function scraperEngine() {
     var m = /(?:الحلقة|حلقة|episode|épisode|ep\.?|e)\s*(\d+)/i.exec(title || '') || /(\d+)(?!.*\d)/.exec(title || '');
     return m ? parseInt(m[1], 10) : 0;
   }
-  function episodesIn(html, base, season, inPanel, seasonName) {
-    var E = C.details.episodes;
-    return (inPanel ? selectWithin(html, E.item, subsOf([E.title, E.link])) : select(html, E.item, subsOf([E.title, E.link]))).then(function (items) {
+  // seasonPlot: the plot on that season's own page; an episode without its own plot gets it (else the show's, in the app).
+  function episodesIn(html, base, season, inPanel, seasonName, seasonPlot) {
+    var E = C.details.episodes, F = [E.title, E.link, E.number, E.poster, E.plot];
+    return (inPanel ? selectWithin(html, E.item, subsOf(F)) : select(html, E.item, subsOf(F))).then(function (items) {
       return Promise.all(items.map(function (it, i) {
-        return Promise.all([field(it, E.title, 0), field(it, E.link, 1)]).then(function (e) {
-          return e[1] ? { id: abs(e[1], base), title: e[0] || 'Episode ' + (i + 1), season: season, seasonName: seasonName || undefined, n: epNumber(e[0]), i: i } : null;
+        return Promise.all(F.map(function (f, k) { return field(it, f, k); })).then(function (e) {
+          return e[1] ? { id: abs(e[1], base), title: e[0] || 'Episode ' + (i + 1), season: season, seasonName: seasonName || undefined,
+            poster: e[3] ? abs(e[3], base) : undefined, plot: e[4] || seasonPlot || undefined, n: digits(e[2]) || epNumber(e[0]), i: i } : null;
         });
       }));
     }).then(function (xs) {
@@ -478,13 +514,15 @@ function scraperEngine() {
     var S = C.details.seasons;
     return select(html, S.item).then(function (items) {
       return Promise.all(items.slice(0, 40).map(function (it, i) {
-        return Promise.all([field(it, S.title), field(it, S.link), field(it, S.panel)]).then(function (v) {
-          var num = parseInt((/\d+/.exec(v[0]) || [])[0], 10) || i + 1;
+        return Promise.all([field(it, S.title), field(it, S.link), field(it, S.panel), field(it, S.number)]).then(function (v) {
+          var num = digits(v[3]) || digits(v[0]) || i + 1; // the picked season number, else the one in its title
           if (S.load) return loadSeason(it, S, base).then(function (h) { return episodesIn(h, base, num, true, v[0]); }, function () { return []; });
           var target = v[1] || v[2];
           if (target && !/^(#|javascript:)/i.test(target)) {
             var url = abs(target, base);
-            if (url.split('#')[0] !== base.split('#')[0]) return get(url).then(function (h) { return episodesIn(h, url, num, false, v[0]); }, function () { return []; });
+            if (url.split('#')[0] !== base.split('#')[0]) return get(url).then(function (h) {
+              return firstVal(h, C.details.plot).then(function (plot) { return episodesIn(h, url, num, false, v[0], plot); });
+            }, function () { return []; });
           }
           // The panel's id, or the one a click handler names: onclick="openCity(event, 'Season2')".
           var q = /['"]([^'"]+)['"][^'"]*$/.exec(String((it.attrs || {}).onclick || ''));
@@ -546,23 +584,17 @@ function scraperEngine() {
     },
 
     load: function (id) {
-      var D = C.details || {};
-      return get(id).then(function (html) {
-        return Promise.all([
-          firstVal(html, D.title), firstVal(html, D.plot), firstVal(html, D.poster),
-          firstVal(html, { sel: 'meta[property="og:title"]', attr: 'content' }),
-          firstVal(html, { sel: 'meta[property="og:image"]', attr: 'content' }),
-          firstVal(html, { sel: 'meta[name="description"]', attr: 'content' }),
-          firstVal(html, { sel: 'title', attr: 'text' }),
-          episodes(html, id)
-        ]).then(function (v) {
-          return Promise.resolve(v[7]).then(function (eps) {
-            var poster = v[2] || v[4];
-            return {
-              id: id, title: eps.filter(Boolean).length ? showTitle(v[0] || v[3] || v[6] || id) : v[0] || v[3] || v[6] || id, type: eps.filter(Boolean).length && (C.type || 'movie') === 'movie' ? 'series' : C.type || 'movie', // a page with episodes is a show
-              poster: poster ? abs(poster, id) : undefined, plot: v[1] || v[5] || undefined,
-              episodes: eps.filter(Boolean).length ? eps.filter(Boolean) : undefined
-            };
+      var D = C.details || {}, ex = extras(id), page = ex.id;
+      return get(page).then(function (html) {
+        return details(page, html, ex, id).then(function (d) {
+          // An episode's page (it has no episode list, or is in its own) that links to its show: show that page
+          // instead; Fanoos selects the episode. A show's page is never one of its own episodes, so it stays.
+          var mine = !d.episodes || d.episodes.some(function (e) { return norm(e.id) === norm(page); });
+          if (!D.series || !mine) return d;
+          return firstVal(html, D.series).then(function (s) {
+            s = s && abs(s, page);
+            if (!s || norm(s) === norm(page)) return d;
+            return get(s).then(function (h2) { return details(s, h2, {}, s); }, function () { return d; });
           });
         });
       });
@@ -572,7 +604,40 @@ function scraperEngine() {
     // Every source on the watch page: direct videos first, then players and server buttons. May be none.
     // All sources, best first: video files, then players with a video file inside (green in the scraper), then the rest. If the title page has none, its watch page is tried: the address learned in the
     // scraper's Video step, the picked Watch button, then the likeliest watch links.
-    loadLinks: function (id) {
+    loadLinks: function (id0) { return links(id0); }
+  });
+
+  // What a movie card carried in its id (#fanoos={w: watch link, p: plot}); id: the page itself.
+  function extras(id) {
+    var m = /#fanoos=([^#]+)$/.exec(id), o = {};
+    if (m) { try { o = JSON.parse(decodeURIComponent(m[1])) || {}; } catch (e) { o = {}; } }
+    o.id = m ? id.slice(0, m.index) : id;
+    return o;
+  }
+
+  // A title's page → its details. ex: what its card carried (plot); fullId: the id Fanoos knows it by.
+  function details(id, html, ex, fullId) {
+    var D = C.details || {};
+    return Promise.all([
+      firstVal(html, D.title), firstVal(html, D.plot), firstVal(html, D.poster),
+      firstVal(html, { sel: 'meta[property="og:title"]', attr: 'content' }),
+      firstVal(html, { sel: 'meta[property="og:image"]', attr: 'content' }),
+      firstVal(html, { sel: 'meta[name="description"]', attr: 'content' }),
+      firstVal(html, { sel: 'title', attr: 'text' }),
+      episodes(html, id)
+    ]).then(function (v) {
+      var eps = (v[7] || []).filter(Boolean), poster = v[2] || v[4];
+      return {
+        id: fullId || id, title: eps.length ? showTitle(v[0] || v[3] || v[6] || id) : v[0] || v[3] || v[6] || id,
+        type: eps.length && (C.type || 'movie') === 'movie' ? 'series' : C.type || 'movie', // a page with episodes is a show
+        poster: poster ? abs(poster, id) : undefined, plot: v[1] || ex.p || v[5] || undefined,
+        episodes: eps.length ? eps : undefined
+      };
+    });
+  }
+
+  function links(id0) {
+      var ex = extras(id0), id = ex.id;
       var L = C.links || {};
       function host(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return u; } }
       function sourcesOf(url, html) {
@@ -675,7 +740,7 @@ function scraperEngine() {
       return get(id).then(function (html) {
         // A Watch link was picked: its page is scanned for sources too, its sources first.
         var W = (C.details || {}).watch;
-        var watched = (W ? firstVal(html, W) : Promise.resolve('')).then(function (w) {
+        var watched = (ex.w ? Promise.resolve(ex.w) : W ? firstVal(html, W) : Promise.resolve('')).then(function (w) { // the card's watch link first
           w = watchUrl(w) && abs(watchUrl(w), id);
           if (!w || w.split('#')[0] === id.split('#')[0]) return [];
           fanoos.log('Scanning the watch link ' + w);
@@ -701,6 +766,5 @@ function scraperEngine() {
           '. Tip: in the scraper, open the movie page, click through to the page that plays it, and run step 3 Video there: the addon learns that address.');
         return { links: links };
       });
-    }
-  });
+  }
 }
