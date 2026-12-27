@@ -320,22 +320,30 @@
 
   // What a row's cards are, and the fields each kind reads on a card (the addon engine reads the same keys).
   var KINDS = [['movie', 'Movies'], ['series', 'Series'], ['episode', 'Episodes'], ['sport', 'Sport'], ['live', 'Live TV']];
+  // A card holds only its title, poster, page and (episodes) number; everything else is picked on its page (2 Details).
+  var CARD_FIELDS = [['title', 'Title'], ['poster', 'Poster'], ['link', 'Page']];
   var KIND_FIELDS = {
-    movie: [['title', 'Title'], ['link', 'Link (movie page)'], ['poster', 'Poster'], ['plot', 'Plot'], ['watch', 'Watch link']],
-    series: [['title', 'Title'], ['link', 'Link (series page)'], ['poster', 'Poster']],
-    episode: [['title', 'Episode title'], ['link', 'Watch link (episode page)'], ['number', 'Episode number'], ['poster', 'Episode poster'], ['plot', 'Episode plot'],
-      ['seriesTitle', 'Series title'], ['seriesPoster', 'Series poster'], ['seriesLink', 'Series link']],
-    sport: [['link', 'Watch link'], ['title', 'Match title'], ['poster', 'Match poster'], ['team1', 'Team 1'], ['logo1', 'Team 1 logo'], ['team2', 'Team 2'], ['logo2', 'Team 2 logo'],
-      ['competition', 'Competition'], ['status', 'Status']],
-    live: [['link', 'Watch link'], ['title', 'Channel name'], ['poster', 'Channel logo'], ['group', 'Group']],
+    movie: CARD_FIELDS, series: CARD_FIELDS, sport: CARD_FIELDS, live: CARD_FIELDS,
+    episode: CARD_FIELDS.concat([['number', 'Episode number']]),
   };
   var KIND_HELP = {
-    movie: 'Plot and Watch link are optional here: the movie page (2 Details) can give them.',
-    series: 'Opening a series shows its seasons and episodes: set them in 2 Details, on a series page.',
-    episode: 'Opening an episode opens its series page with the episode selected: pick the Series link (or, in 2 Details on an episode page, "Series link"). No episode poster: the series poster. No plot: the season\'s.',
-    sport: 'A match plays at once. Pick one Match poster, or the two teams and their logos (Fanoos draws "logo VS logo"). Status: the start time, or Live / Ended.',
-    live: 'A channel plays at once.',
+    movie: 'Plot and watch link: on the movie page, in 2 Details.',
+    series: 'Seasons and episodes: on a series page, in 2 Details.',
+    episode: 'Episode number is optional (else the number in the title). Opening an episode shows its series page: pick the Series link on an episode page, in 2 Details.',
+    sport: 'Teams, logos, competition, status and watch link: on a match page, in 2 Details.',
+    live: 'Group and watch link: on a channel page, in 2 Details.',
   };
+  // What 2 Details picks on an episode's, match's or channel's page (movie and series pages: S.details).
+  var PAGE_FIELDS = {
+    episode: [['title', 'Episode title'], ['poster', 'Episode poster'], ['number', 'Episode number'], ['plot', 'Episode plot'], ['watch', 'Watch link'],
+      ['seriesTitle', 'Series title'], ['seriesPoster', 'Series poster'], ['seriesLink', 'Series link']],
+    sport: [['title', 'Match title'], ['poster', 'Match poster'], ['team1', 'Team 1'], ['logo1', 'Team 1 logo'], ['team2', 'Team 2'], ['logo2', 'Team 2 logo'],
+      ['competition', 'Competition'], ['status', 'Status'], ['watch', 'Watch link']],
+    live: [['title', 'Channel name'], ['poster', 'Channel logo'], ['group', 'Group'], ['watch', 'Watch link']],
+  };
+  var PAGE_KINDS = [['movie', 'Movie'], ['series', 'Series'], ['episode', 'Episode'], ['sport', 'Match'], ['live', 'Channel']];
+  // The Watch link of the kind of page 2 Details is set to (the Video step scans its page).
+  function curWatch() { var k = S.pageKind, P = S.pages && S.pages[k]; return (P && P.watch) || S.details.watch; }
   function kindOf(L) { return (L && L.kind) || S.type || 'movie'; }
   function kindLabel(k) { return (KINDS.filter(function (x) { return x[0] === k; })[0] || ['', k])[1]; }
   function attrOf(key, t) {
@@ -362,7 +370,8 @@
     var def = S.list && S.list.item ? S.list : S.rows.map(function (r, ri) { return rowList(ri); }).filter(function (L) { return L && L.item; })[0] || S.list;
     var c = { site: S.site, type: S.type, rows: S.rows, list: def };
     if (S.search) c.search = S.search;
-    if (S.details && (S.details.title || S.details.plot || S.details.poster || S.details.episodes || S.details.watch || S.details.series)) c.details = S.details;
+    if (S.details && (S.details.title || S.details.plot || S.details.poster || S.details.episodes || S.details.watch)) c.details = S.details;
+    if (S.pages && Object.keys(S.pages).some(function (k) { return Object.keys(S.pages[k] || {}).length; })) c.pages = S.pages;
     if (S.links && (S.links.video || S.links.iframe || S.links.pattern || S.links.source)) c.links = S.links;
     return c;
   }
@@ -395,13 +404,11 @@
     // Each row's own cards, those it shares, or the default (S.list): every row needs picked cards with a link.
     var title = function (ri) { return '"' + (S.rows[ri].title || 'row ' + (ri + 1)) + '"'; };
     var noCards = [], noLink = [];
-    var noName = [];
     S.rows.forEach(function (r, ri) {
       var L = rowList(ri);
       if (!L || !L.item) noCards.push(title(ri)); else if (!L.link) noLink.push(title(ri));
-      else if (kindOf(L) === 'sport' && !L.title && !L.team1) noName.push(title(ri));
     });
-    if (noName.length) p.push('The matches of ' + noName.join(', ') + ' have no Match title or Team 1: pick one in the row\'s ⚙.');
+
     if (!S.rows.length) p.push('Add at least one Home row (step 1).');
     if (noCards.length) p.push('No poster cards picked for ' + noCards.join(', ') + ': in 1 List tick the row and press ⚙, then pick a poster card on its page.');
     if (noLink.length) p.push('The cards of ' + noLink.join(', ') + ' have no link: re-pick "Link" in the row\'s ⚙.');
@@ -886,14 +893,16 @@
   function tabDetails(c) {
     var onWatchSite = (S.watchHosts || []).indexOf(location.host) >= 0;
     if (!onWatchSite && S.detailsUrl !== location.href) { S.detailsUrl = location.href; save(); } // the Video step learns the watch address from it
-    c.appendChild(el('p', { class: 'help' }, 'Open one movie/show page (click a card on the site). Pick what to show on the Fanoos details page. All optional: Fanoos falls back to the page title, image and description.'));
-    var D = S.details;
+    c.appendChild(el('p', { class: 'help' }, 'Open one card\'s page (click a card on the site), say what it is, then pick what to show on the Fanoos details page. All optional: Fanoos falls back to the page title, image and description.'));
+    var D = S.details, pk = S.pageKind || 'movie';
+    var kindSel = el('select', { 'aria-label': 'This page is a' });
+    PAGE_KINDS.forEach(function (k) { kindSel.appendChild(el('option', { value: k[0] }, k[1])); });
+    kindSel.value = pk;
+    kindSel.addEventListener('change', function () { var v = kindSel.value; set(function (s) { s.pageKind = v; }); });
+    c.appendChild(el('div', { class: 'rowedit' }, el('span', { style: 'margin-right:6px;font-weight:600' }, 'This page is a'), kindSel));
     function pg(key, label, attrFor) {
       return function () {
-        pick('Click the ' + label, function (t) {
-          var a = key === 'series' && t.closest('a[href]');
-          set(function (s) { s.details[key] = { sel: pageSelector(a || t), attr: attrFor(a || t) }; });
-        });
+        pick('Click the ' + label, function (t) { set(function (s) { s.details[key] = { sel: pageSelector(t), attr: attrFor(t) }; }); });
       };
     }
     function sample(f, full) {
@@ -901,13 +910,36 @@
         return f ? glueParts([f].concat(f.and || []), function (g) { return scraperVal(nodeOf(qs(g.sel)), g); }).slice(0, full ? 2000 : 80) : '';
       } catch (e) { return '(selector not on this page)'; }
     }
+    if (PAGE_FIELDS[pk]) return kindFields(pk);
     c.appendChild(fieldRow('Title', D.title, sample(D.title), pg('title', 'title', function () { return 'text'; })));
     c.appendChild(fieldRow('Plot', D.plot, sample(D.plot), pg('plot', 'description / plot', function () { return 'text'; })));
     c.appendChild(fieldRow('Poster', D.poster, sample(D.poster), pg('poster', 'poster image', imageAttr)));
-    c.appendChild(el('p', { class: 'help' }, 'Player on another page? Pick the Watch link (the button, link or player frame that opens it): the addon scans that page for video sources too. Also shown at the top of 3 Video.'));
-    var watchVal = D.watch && watchLink(sample(D.watch, true));
-    c.appendChild(fieldRow('Watch link', D.watch, (watchVal || '').slice(0, 80), pickWatch,
-      watchVal && !/^\(selector/.test(watchVal) ? absUrl(watchVal, location.href) : ''));
+    if (pk === 'movie') {
+      c.appendChild(el('p', { class: 'help' }, 'Player on another page? Pick the Watch link (the button, link or player frame that opens it): the addon scans that page for video sources too. Also shown at the top of 3 Video.'));
+      var watchVal = D.watch && watchLink(sample(D.watch, true));
+      c.appendChild(fieldRow('Watch link', D.watch, (watchVal || '').slice(0, 80), function () { pickWatch(); },
+        watchVal && !/^\(selector/.test(watchVal) ? absUrl(watchVal, location.href) : ''));
+      return;
+    }
+    // An episode's, match's or channel's page: that kind's fields (S.pages[kind]).
+    function kindFields(k) {
+      var P = (S.pages && S.pages[k]) || {};
+      if (k === 'episode') c.appendChild(el('p', { class: 'help' }, 'Series link: the link from this episode to its series (breadcrumb, series name…). Opening an episode in Fanoos then shows the series page with that episode selected.'));
+      if (k === 'sport') c.appendChild(el('p', { class: 'help' }, 'Pick the Match poster, or the two teams and their logos (Fanoos draws "logo VS logo"). Status: the start time, or Live / Ended.'));
+      PAGE_FIELDS[k].forEach(function (kf) {
+        var key = kf[0], f = P[key], isLink = /link|watch/i.test(key);
+        var val = f ? (isLink ? watchLink(sample(f, true)) : sample(f)) : '';
+        var pickIt = key === 'watch' ? function () { pickWatch(k); } : function () {
+          pick('Click the ' + kf[1].toLowerCase(), function (t) {
+            var a = isLink && t.closest('a[href]');
+            set(function (s) { s.pages = s.pages || {}; (s.pages[k] = s.pages[k] || {})[key] = { sel: pageSelector(a || t), attr: attrOf(key, a || t) }; });
+          });
+        };
+        var r = fieldRow(kf[1], f, (val || '').slice(0, 80), pickIt, isLink && val && !/^\(selector/.test(val) ? absUrl(val, location.href) : '');
+        if (f) r.appendChild(btn('×', function () { set(function (s) { delete s.pages[k][key]; }); }, 'small'));
+        c.appendChild(r);
+      });
+    }
     var ep = D.episodes;
     var epCount = ep ? count(ep.item) : 0;
     c.appendChild(el('h4', {}, 'Series: seasons, then episodes'));
@@ -974,12 +1006,7 @@
       c.appendChild(innerField('episodes', 'poster', 'Episode poster', ep.item, firstEp, 'optional: else the series poster'));
       c.appendChild(innerField('episodes', 'plot', 'Episode plot', ep.item, firstEp, 'optional: else the season\'s plot'));
     }
-    // On an episode's page: the link back to its series. Opening an episode then shows the series page.
-    c.appendChild(el('p', { class: 'help' }, 'Episode rows: on an episode page, pick the link to its series (breadcrumb, series name…). Opening an episode then shows the series page with that episode selected.'));
-    var seriesVal = D.series && watchLink(sample(D.series, true));
-    c.appendChild(fieldRow('Series link', D.series, (seriesVal || '').slice(0, 80), pg('series', 'link to the series', function (t) { var a = t.closest('a[href]'); return a ? 'href' : 'href|data-href|data-url'; }),
-      seriesVal && !/^\(selector/.test(seriesVal) ? absUrl(seriesVal, location.href) : ''));
-    if (D.series) c.lastChild.appendChild(btn('×', function () { set(function (s) { delete s.details.series; }); }, 'small'));
+
   }
 
   var TAB_ATTRS = 'data-target|data-bs-target|aria-controls|data-tab|href'; // onclick="…('id')" is read by the addon too
@@ -1107,7 +1134,7 @@
   }
 
   // The Watch link: the element on a title page whose address is the page holding the player (the watch page).
-  function pickWatch() {
+  function pickWatch(kind) {
     pick('Click the Watch / Play link (or the player frame)', function (t) {
       // Any attribute holding an address (href, src, data-server, data-url…, onclick="go('…')"), on the clicked element or around it.
       var holds = function (n) {
@@ -1123,14 +1150,18 @@
       if (!b || b === document.body) { b = Array.prototype.filter.call(t.querySelectorAll('iframe,a,*'), function (n) { return holds(n).length; })[0]; }
       var attr = holds(b);
       if (!attr.length) return status('That element holds no address: the site opens its player with JavaScript.', 'bad');
-      set(function (s) { s.details.watch = { sel: pageSelector(b), attr: attr.join('|') }; delete s.links.pattern; });
+      set(function (s) {
+        var w = { sel: pageSelector(b), attr: attr.join('|') };
+        if (PAGE_FIELDS[kind]) { s.pages = s.pages || {}; (s.pages[kind] = s.pages[kind] || {}).watch = w; } else s.details.watch = w;
+        delete s.links.pattern;
+      });
       status('Watch link saved: ' + absUrl(watchLink(b.getAttribute(attr[0])), location.href).slice(0, 90), 'ok');
     });
   }
 
   function tabVideo(c) {
     // ① Watch link → watch page, ② its source cards, ③ the sources found on this page.
-    var W = S.details && S.details.watch, wn = null;
+    var W = curWatch(), wn = null;
     try { wn = W && W.sel ? qs(W.sel) : null; } catch (e) { wn = null; }
     // On the watch page itself, its own frames are not another watch page.
     var onWatch = !!(S.watchPage && S.watchPage.url === location.href.split('#')[0]);
@@ -1443,11 +1474,7 @@
     img.onerror = function () { img.style.visibility = 'hidden'; };
     var sub = m.type === 'episode' ? (m.episode != null ? 'E' + m.episode + ' · ' : '') + ((m.series && m.series.title) || '') : m.type === 'sport' ? [m.competition, m.status].filter(Boolean).join(' · ') : m.type === 'live' ? m.group : '';
     if (!m.poster && m.teams && m.teams[0] && m.teams[0].logo) img.src = m.teams[0].logo;
-    var open = function () {
-      if (m.type === 'sport' || m.type === 'live') liveSources(m.id, m.title, back); // they play at once in Fanoos
-      else if (m.type === 'episode') liveDetails((m.series && m.series.id) || m.id, (m.series && m.series.title) || m.title, back);
-      else liveDetails(m.id, m.title, back);
-    };
+    var open = function () { liveDetails(m.id, m.title, back); };
     return el('button', { class: 'lv-card', title: m.title, onclick: open }, el('div', { class: 'lv-poster' }, img), el('span', {}, m.title), sub ? el('small', {}, sub) : null);
   }
   function liveHome() {
@@ -1491,7 +1518,10 @@
     liveRun(title, back, function (api) { return api.load(id); }, function (d) {
       var img = el('img', { alt: '', referrerpolicy: 'no-referrer', class: 'lv-hero' });
       if (d.poster) img.src = d.poster;
-      var out = [el('div', { class: 'lv-det' }, img, el('div', {}, el('strong', {}, d.title), el('div', { class: 'help' }, [d.type, d.episodes ? d.episodes.length + ' episodes' : ''].filter(Boolean).join(' · ')),
+      else if (d.teams && d.teams[0] && d.teams[0].logo) img.src = d.teams[0].logo;
+      var info = [d.type, d.teams ? d.teams.map(function (t) { return t.name || '?'; }).join(' vs ') : '', d.competition, d.status, d.group,
+        d.type === 'episode' && d.episode != null ? 'E' + d.episode : '', d.episodes ? d.episodes.length + ' episodes' : ''];
+      var out = [el('div', { class: 'lv-det' }, img, el('div', {}, el('strong', {}, d.title), el('div', { class: 'help' }, info.filter(Boolean).join(' · ')),
         d.plot ? el('p', {}, d.plot.slice(0, 300)) : null, d.episodes ? null : btn('▶ Sources', function () { liveSources(id, d.title, self_); }, 'primary')))];
       var groups = {};
       (d.episodes || []).forEach(function (e) { var k = e.seasonName || (e.season != null ? 'Season ' + e.season : 'Episodes'); (groups[k] = groups[k] || []).push(e); });

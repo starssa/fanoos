@@ -332,35 +332,14 @@ function scraperEngine() {
     return joined(first, f, one);
   }
 
-  // The fields a card can have (rules.kind says which the scraper offers): read whichever are set.
-  var CARD_KEYS = ['title', 'link', 'poster', 'plot', 'watch', 'number', 'season', 'seriesTitle', 'seriesPoster', 'seriesLink',
-    'team1', 'logo1', 'team2', 'logo2', 'competition', 'status', 'group'];
+  // A card holds its title, poster, page (link) and, for episodes, its number; the rest is read on its page (load()).
+  var CARD_KEYS = ['title', 'link', 'poster', 'number'];
   function digits(v) { var m = /\d+/.exec(v || ''); return m ? parseInt(m[0], 10) : undefined; }
-  // One card → a Fanoos item of the row's kind (movie, series, episode, sport, live).
   function cardItem(v, url, kind) {
-    var A = function (u) { return u ? abs(u, url) : undefined; };
-    var x = { id: abs(v.link, url), title: v.title || '', poster: A(v.poster), type: kind };
-    if (v.plot) x.plot = v.plot;
-    if (kind === 'movie' && (v.watch || v.plot)) { // carried to load() / loadLinks() in the id: they only get the id back
-      var extra = {};
-      if (v.watch) extra.w = abs(v.watch, url);
-      if (v.plot) extra.p = v.plot;
-      x.id += '#fanoos=' + encodeURIComponent(JSON.stringify(extra));
-    }
-    if (kind === 'episode') {
-      x.episode = digits(v.number) || epNumber(v.title) || undefined;
-      x.season = digits(v.season);
-      x.series = { id: A(v.seriesLink), title: v.seriesTitle || undefined, poster: A(v.seriesPoster) };
-      if (!x.poster) x.poster = x.series.poster; // an episode without its own picture: the show's poster
-    }
-    if (kind === 'sport') {
-      if (v.team1 || v.team2 || v.logo1 || v.logo2) x.teams = [{ name: v.team1 || undefined, logo: A(v.logo1) }, { name: v.team2 || undefined, logo: A(v.logo2) }];
-      if (!x.title && (v.team1 || v.team2)) x.title = (v.team1 || '?') + ' vs ' + (v.team2 || '?');
-      if (v.competition) x.competition = v.competition;
-      if (v.status) x.status = v.status;
-    }
-    if (kind === 'live' && v.group) x.group = v.group;
-    if (!x.title) x.title = v.link;
+    var x = { id: abs(v.link, url), title: v.title || v.link, poster: v.poster ? abs(v.poster, url) : undefined, type: kind };
+    if (kind === 'episode') x.episode = digits(v.number) || epNumber(v.title) || undefined;
+    // load() and loadLinks() only get the id back: it says which kind of page it is (#fanoos={"k":…}).
+    if (kind === 'episode' || kind === 'sport' || kind === 'live') x.id += '#fanoos=' + encodeURIComponent(JSON.stringify({ k: kind }));
     return x;
   }
 
@@ -584,19 +563,10 @@ function scraperEngine() {
     },
 
     load: function (id) {
-      var D = C.details || {}, ex = extras(id), page = ex.id;
+      var ex = extras(id), page = ex.id;
       return get(page).then(function (html) {
-        return details(page, html, ex, id).then(function (d) {
-          // An episode's page (it has no episode list, or is in its own) that links to its show: show that page
-          // instead; Fanoos selects the episode. A show's page is never one of its own episodes, so it stays.
-          var mine = !d.episodes || d.episodes.some(function (e) { return norm(e.id) === norm(page); });
-          if (!D.series || !mine) return d;
-          return firstVal(html, D.series).then(function (s) {
-            s = s && abs(s, page);
-            if (!s || norm(s) === norm(page)) return d;
-            return get(s).then(function (h2) { return details(s, h2, {}, s); }, function () { return d; });
-          });
-        });
+        if (ex.k === 'episode' || ex.k === 'sport' || ex.k === 'live') return kindPage(ex.k, page, html, id);
+        return details(page, html, ex, id);
       });
     },
 
@@ -613,6 +583,36 @@ function scraperEngine() {
     if (m) { try { o = JSON.parse(decodeURIComponent(m[1])) || {}; } catch (e) { o = {}; } }
     o.id = m ? id.slice(0, m.index) : id;
     return o;
+  }
+
+  // An episode's, match's or channel's page → its details, read with that kind's page fields (C.pages[kind]).
+  // An episode whose page links to its series shows the series page instead (Fanoos selects the episode).
+  var PAGE_KEYS = ['title', 'poster', 'plot', 'number', 'seriesTitle', 'seriesPoster', 'seriesLink', 'team1', 'logo1', 'team2', 'logo2', 'competition', 'status', 'group'];
+  function kindPage(k, page, html, fullId) {
+    var P = (C.pages || {})[k] || {};
+    return Promise.all(PAGE_KEYS.map(function (key) { return firstVal(html, P[key]); }).concat([
+      firstVal(html, { sel: 'meta[property="og:title"]', attr: 'content' }), firstVal(html, { sel: 'meta[property="og:image"]', attr: 'content' }),
+      firstVal(html, { sel: 'title', attr: 'text' })])).then(function (vals) {
+      var v = {}, A = function (u) { return u ? abs(u, page) : undefined; };
+      PAGE_KEYS.forEach(function (key, i) { v[key] = vals[i]; });
+      var d = { id: fullId, title: v.title || vals[PAGE_KEYS.length] || vals[PAGE_KEYS.length + 2] || page, type: k, poster: A(v.poster || vals[PAGE_KEYS.length + 1]), plot: v.plot || undefined };
+      if (k === 'episode') {
+        d.episode = digits(v.number) || epNumber(v.title) || undefined;
+        d.series = { id: A(v.seriesLink), title: v.seriesTitle || undefined, poster: A(v.seriesPoster) };
+        if (!v.poster && d.series.poster) d.poster = d.series.poster; // no episode picture: the series poster
+        var s = d.series.id;
+        if (s && norm(s) !== norm(page)) return get(s).then(function (h2) { return details(s, h2, {}, s); }, function () { return d; });
+      }
+      if (k === 'sport') {
+        if (v.team1 || v.team2 || v.logo1 || v.logo2) d.teams = [{ name: v.team1 || undefined, logo: A(v.logo1) }, { name: v.team2 || undefined, logo: A(v.logo2) }];
+        if (!v.title && (v.team1 || v.team2)) d.title = (v.team1 || '?') + ' vs ' + (v.team2 || '?');
+        if (!v.poster && d.teams) d.poster = undefined; // the page's og:image is rarely the match: Fanoos draws the logos
+        if (v.competition) d.competition = v.competition;
+        if (v.status) d.status = v.status;
+      }
+      if (k === 'live' && v.group) d.group = v.group;
+      return d;
+    });
   }
 
   // A title's page → its details. ex: what its card carried (plot); fullId: the id Fanoos knows it by.
@@ -739,8 +739,11 @@ function scraperEngine() {
       }
       return get(id).then(function (html) {
         // A Watch link was picked: its page is scanned for sources too, its sources first.
-        var W = (C.details || {}).watch;
-        var watched = (ex.w ? Promise.resolve(ex.w) : W ? firstVal(html, W) : Promise.resolve('')).then(function (w) { // the card's watch link first
+        // The Watch link picked for this kind of page, else any other kind's that matches here (an episode opened
+        // from its series page has no kind in its id).
+        var P = C.pages || {}, Ws = [ex.k && P[ex.k] && P[ex.k].watch, (C.details || {}).watch, P.episode && P.episode.watch, P.sport && P.sport.watch, P.live && P.live.watch].filter(Boolean);
+        var firstWatch = function (i) { return i >= Ws.length ? Promise.resolve('') : firstVal(html, Ws[i]).then(function (w) { return w || firstWatch(i + 1); }); };
+        var watched = (ex.w ? Promise.resolve(ex.w) : firstWatch(0)).then(function (w) { // the card's watch link first
           w = watchUrl(w) && abs(watchUrl(w), id);
           if (!w || w.split('#')[0] === id.split('#')[0]) return [];
           fanoos.log('Scanning the watch link ' + w);

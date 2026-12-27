@@ -1,8 +1,7 @@
 import { h } from './dom';
 import { go, parseRoute, rememberPosition } from './router';
 import { errMsg } from '../core/util';
-import { openPlayer } from './player-view';
-import type { MediaDetails, MediaItem } from '../core/types';
+import type { MediaItem } from '../core/types';
 
 const ICONS: Record<string, string> = {
   home: 'M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z',
@@ -34,8 +33,21 @@ export function button(label: string, onClick: () => unknown, cls = '', ic?: str
 }
 
 // Sport status: Live / Ended words get their own colour; anything else (a start time) is shown as written.
-const LIVE = /live|مباشر|جاري|الآن|en direct|in progress|^\d+'$/i;
-const ENDED = /ended|finished|انتهت|انتهى|^ft$|full.?time|terminé/i;
+export const LIVE = /live|مباشر|جاري|الآن|en direct|in progress|^\d+'$/i;
+export const ENDED = /ended|finished|انتهت|انتهى|^ft$|full.?time|terminé/i;
+
+/** A match without its own picture: "logo VS logo" from its two teams (null otherwise). */
+export function versus(item: MediaItem): HTMLElement | null {
+  const teams = item.teams || [];
+  if (item.poster || teams.length < 2) return null;
+  return h('div', { class: 'vs' }, ...teams.slice(0, 2).map((t) => {
+    const logo = h('img', { alt: '', loading: 'lazy' });
+    logo.onerror = () => { logo.style.visibility = 'hidden'; };
+    if (t.logo) logo.src = t.logo;
+    return h('div', { class: 'vs-team' }, logo, h('span', {}, t.name || ''));
+  }), h('b', { class: 'vs-word' }, 'VS'));
+}
+export const statusBadge = (st: string) => h('div', { class: 'card-badge' + (LIVE.test(st) ? ' live' : ENDED.test(st) ? ' ended' : '') }, st);
 
 export function card(item: MediaItem, addonId: string, progress?: number): HTMLButtonElement {
   const kind = item.type;
@@ -45,21 +57,13 @@ export function card(item: MediaItem, addonId: string, progress?: number): HTMLB
   const key = addonId + '|' + item.id;
   const open = () => {
     rememberPosition(key);
-    // Matches and channels play at once; an episode opens its show's page with that episode selected.
-    if (kind === 'sport' || kind === 'live') { openPlayer({ addonId, item: item as MediaDetails }); return; }
+    // An episode opens its show's page (via series.id, or the addon's load()) with that episode selected.
     const params: Record<string, string> = { addon: addonId, id: (kind === 'episode' && item.series && item.series.id) || item.id, from: parseRoute().name };
     if (kind === 'episode') params.ep = item.id;
     go('details', params); // from: Back label + nav highlight
   };
-  // A match without its own picture: "logo VS logo" from the two teams.
-  const teams = item.teams || [];
-  const vs = !item.poster && teams.length >= 2 ? h('div', { class: 'vs' }, ...teams.slice(0, 2).map((t, i) => {
-    const logo = h('img', { alt: '', loading: 'lazy' });
-    logo.onerror = () => { logo.style.visibility = 'hidden'; };
-    if (t.logo) logo.src = t.logo;
-    return h('div', { class: 'vs-team' + (i ? ' second' : '') }, logo, h('span', {}, t.name || ''));
-  }), h('b', { class: 'vs-word' }, 'VS')) : null;
-  const status = kind === 'sport' && item.status ? h('div', { class: 'card-badge' + (LIVE.test(item.status) ? ' live' : ENDED.test(item.status) ? ' ended' : '') }, item.status) : null;
+  const vs = versus(item);
+  const status = kind === 'sport' && item.status ? statusBadge(item.status) : null;
   const title = kind === 'episode' && item.episode != null ? 'E' + item.episode + ' · ' + item.title : item.title;
   const sub = kind === 'episode' ? item.series && item.series.title : kind === 'sport' ? item.competition : kind === 'live' ? item.group : item.year ? String(item.year) : '';
   return h('button', { class: 'card focusable card-' + kind, title, 'data-key': key, onclick: open },

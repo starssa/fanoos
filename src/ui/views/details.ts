@@ -1,5 +1,5 @@
 import { h, clear } from '../dom';
-import { button, errorBox, row, spinner } from '../components';
+import { button, errorBox, row, spinner, statusBadge, versus } from '../components';
 import { focusFirst } from '../focus';
 import { go, type ViewContext } from '../router';
 import { openPlayer } from '../player-view';
@@ -40,13 +40,14 @@ export async function renderDetails(el: HTMLElement, ctx: ViewContext) {
   const prev = await library.getProgress(addonId, d.id);
   const resumeEp = prev && prev.episodeId ? eps.filter((e) => e.id === prev.episodeId)[0] : undefined;
   // Opened from an episode card (?ep=): that episode is selected and played first.
-  const same = (a: string, b: string) => a.replace(/^https?:\/\/(www\.)?/, '').replace(/[/#]+$/, '') === b.replace(/^https?:\/\/(www\.)?/, '').replace(/[/#]+$/, '');
+  const bare = (u: string) => u.replace(/#fanoos=.*$/, '').replace(/^https?:\/\/(www\.)?/, '').replace(/[/#]+$/, '');
+  const same = (a: string, b: string) => bare(a) === bare(b);
   const asked = ctx.route.params.ep;
   const askedEp = asked ? eps.filter((e) => same(e.id, asked))[0] || (!eps.length && !same(asked, d.id) ? { id: asked, title: d.title } as Episode : undefined) : undefined;
   const firstEp = askedEp || resumeEp || eps[eps.length - 1]; // a show starts at its latest episode
   const playLabel = askedEp ? 'Play ' + epLabel(askedEp) : prev && (resumeEp || !eps.length)
     ? 'Resume ' + (resumeEp ? epLabel(resumeEp) + ' ' : '') + 'at ' + fmtTime(prev.position)
-    : eps.length ? 'Play latest episode' : 'Play';
+    : eps.length ? 'Play latest episode' : d.type === 'sport' || d.type === 'live' ? 'Watch' : 'Play';
   const play = button(playLabel, () => openPlayer({ addonId, item: d, episode: firstEp }), 'btn-primary', 'play');
 
   const fav = button((await library.isFavorite(addonId, d.id)) ? 'Saved' : 'Save', async () => {
@@ -57,14 +58,16 @@ export async function renderDetails(el: HTMLElement, ctx: ViewContext) {
   const pimg = h('img', { alt: '' });
   pimg.onerror = () => { pimg.style.visibility = 'hidden'; };
   if (d.poster) pimg.src = d.poster;
-  const poster = h('div', { class: 'poster hero-poster' }, h('div', { class: 'poster-fallback' }, d.title.charAt(0).toUpperCase()), pimg);
+  const vs = versus(d); // a match without a picture: its two teams' logos
+  const poster = h('div', { class: 'poster hero-poster' + (d.type === 'sport' || d.type === 'live' ? ' wide' : '') }, vs || h('div', { class: 'poster-fallback' }, d.title.charAt(0).toUpperCase()), vs ? null : pimg);
   const bg = h('div', { class: 'hero-bg' });
   if (d.backdrop || d.poster) bg.style.backgroundImage = `url("${d.backdrop || d.poster}")`;
   el.appendChild(h('div', { class: 'hero' }, bg, h('div', { class: 'hero-shade' }), h('div', { class: 'hero-back' }, backButton(from)),
     h('div', { class: 'hero-inner' }, poster,
       h('div', { class: 'hero-text' },
         h('h1', {}, d.title),
-        h('div', { class: 'meta' }, [d.year, d.type, eps.length ? eps.length + ' episodes' : ''].filter(Boolean).join(' · ')),
+        h('div', { class: 'meta' }, [d.year, d.competition || d.group || d.type, d.type === 'episode' && d.episode != null ? 'Episode ' + d.episode : '', eps.length ? eps.length + ' episodes' : ''].filter(Boolean).join(' · ')),
+        d.type === 'sport' && d.status ? h('div', { class: 'hero-status' }, statusBadge(d.status)) : null,
         h('div', {}, ...(d.tags || []).map((t) => h('span', { class: 'tag' }, t))),
         h('div', { class: 'actions' }, play, fav)))));
   // The show's plot; an episode in focus shows its own (or the show's when it has none).
