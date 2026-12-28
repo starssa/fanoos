@@ -3,6 +3,9 @@ const { app, BrowserWindow, ipcMain, net, shell, webFrameMain } = require('elect
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
+// Ubuntu 24.04+ blocks the Chromium sandbox an AppImage needs (unprivileged user namespaces, AppArmor), and the
+// app then aborts at start: an AppImage runs without it (the .deb and Windows/macOS builds keep it).
+if (process.platform === 'linux' && process.env.APPIMAGE) app.commandLine.appendSwitch('no-sandbox');
 
 // External players, best first; on Windows also VLC's usual install folders.
 const PF = process.env.ProgramFiles || 'C:\\Program Files', PF86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';

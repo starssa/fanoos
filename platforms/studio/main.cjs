@@ -1,6 +1,9 @@
 // Fanoos Addon Studio as a desktop app: the web Studio (dist-editor, copied to ./app) in its own window.
 const { app, BrowserWindow, shell } = require('electron');
 const path = require('path');
+// Ubuntu 24.04+ blocks the Chromium sandbox an AppImage needs (unprivileged user namespaces, AppArmor), and the
+// app then aborts at start: an AppImage runs without it (the .deb and Windows/macOS builds keep it).
+if (process.platform === 'linux' && process.env.APPIMAGE) app.commandLine.appendSwitch('no-sandbox');
 
 function createWindow() {
   const win = new BrowserWindow({
