@@ -120,3 +120,6 @@ body { overflow: hidden; }
 .dlg { max-height: calc(100vh - 32px); overflow-y: auto; }
 .pv-body .more-inner { font-size: 56px; }
 .pv-seasons { margin: 0 -16px; }
+
+/* The episode an episode card opened. */
+.card.selected .poster { box-shadow: 0 0 0 2px #e50914; }

@@ -161,10 +161,14 @@ export class Preview {
     const img = h('img', { alt: '', loading: 'lazy' });
     img.onerror = () => { img.style.visibility = 'hidden'; };
     if (i.poster) img.src = i.poster;
-    return h('button', { class: 'card', title: i.title + ' (id: ' + i.id + ')', onclick: () => this.details(i.id) },
+    if (!i.poster && i.teams && i.teams[0] && i.teams[0].logo) img.src = i.teams[0].logo;
+    // As in Fanoos: an episode opens its show (series.id, or load(id)) with that episode selected.
+    const open = () => (i.type === 'episode' ? this.details((i.series && i.series.id) || i.id, { select: i.id }) : this.details(i.id));
+    const title = (i.type === 'episode' && i.episode != null ? 'E' + i.episode + ' · ' : '') + (i.title || '(no title)');
+    return h('button', { class: 'card', title: title + ' (id: ' + i.id + ')', onclick: open },
       h('div', { class: 'poster' }, h('div', { class: 'poster-fallback' }, (i.title || '?').charAt(0).toUpperCase()), img),
-      h('div', { class: 'card-title' }, i.title || '(no title)'),
-      h('div', { class: 'card-sub' }, [i.year, i.type].filter(Boolean).join(' · ')));
+      h('div', { class: 'card-title' }, title),
+      h('div', { class: 'card-sub' }, [i.type, i.year, i.series && i.series.title, i.competition, i.status, i.group].filter(Boolean).join(' · ')));
   }
 
   // ---------- Search ----------
@@ -189,13 +193,16 @@ export class Preview {
   }
 
   // ---------- Details, sources, player ----------
-  private async details(id: string) {
+  // opt.select: the episode an episode card opened (highlighted); opt.play: list its sources at once (an episode with its
+  // own page, as Fanoos starts playing it); opt.back: the page to return to.
+  private async details(id: string, opt: { select?: string; play?: boolean; back?: () => void } = {}) {
     this.message('Loading ' + id + '…');
     let d: MediaDetails;
     try { d = await this.call<MediaDetails>('load', id); } catch (e) { return this.message('load() failed', errMsg(e)); }
     clear(this.body);
     const links = h('div', {});
-    const back = h('button', { class: 'mini', onclick: () => { this.stopPlayer(); this.show(this.tab); } }, '← Back');
+    const back = h('button', { class: 'mini', onclick: () => { this.stopPlayer(); if (opt.back) opt.back(); else this.show(this.tab); } }, '← Back');
+    const bare = (u: string) => u.replace(/#fanoos=.*$/, '').replace(/[/#]+$/, '');
     const sources = (eid: string) => async () => {
       clear(links);
       links.appendChild(h('div', { class: 'pv-msg' }, 'Calling loadLinks(' + JSON.stringify(eid) + ')…'));
@@ -218,7 +225,9 @@ export class Preview {
       img.onerror = () => { img.style.visibility = 'hidden'; };
       if (e.poster || d.poster) img.src = (e.poster || d.poster)!;
       const label = (e.episode != null ? 'E' + e.episode + ' · ' : '') + e.title;
-      return h('button', { class: 'card', title: label + ' (id: ' + e.id + ')', onclick: sources(e.id) },
+      const open = e.page ? () => this.details(e.id, { play: true, back: () => this.details(id, opt) }) : sources(e.id);
+      const sel = opt.select && bare(opt.select) === bare(e.id);
+      return h('button', { class: 'card' + (sel ? ' selected' : ''), title: label + ' (id: ' + e.id + ')' + (e.page ? ' (opens its page)' : ''), onclick: open },
         h('div', { class: 'poster' }, h('div', { class: 'poster-fallback' }, e.episode != null ? 'E' + e.episode : '•'), img),
         h('div', { class: 'card-title' }, label));
     };
@@ -230,12 +239,14 @@ export class Preview {
       h('div', { class: 'pv-hero' },
         d.poster ? h('img', { class: 'pv-poster', src: d.poster, alt: '' }) : h('div', { class: 'pv-poster' }),
         h('div', {}, h('h2', {}, d.title || '(no title)'),
-          h('div', { class: 'card-sub' }, [d.year, d.type, eps.length ? eps.length + ' episodes' : ''].filter(Boolean).join(' · ')),
+          h('div', { class: 'card-sub' }, [d.year, d.type, d.type === 'episode' && d.episode != null ? 'Episode ' + d.episode : '',
+            d.teams ? d.teams.map((t) => t.name || '?').join(' vs ') : '', d.competition, d.status, d.group, eps.length ? eps.length + ' episodes' : ''].filter(Boolean).join(' · ')),
           h('div', {}, ...(d.tags || []).map((t) => h('span', { class: 'tag' }, t))),
           eps.length ? null : h('button', { class: 'mini primary', onclick: sources(d.id) }, '▶ Sources'))),
       d.plot ? h('p', { class: 'plot' }, d.plot) : null,
       eps.length ? h('div', { class: 'pv-seasons' }, ...seasonRows) : null,
       links));
+    if (opt.play && !eps.length) sources(d.id)();
   }
 
   private linkRow(original: StreamLink, r: LinksResult): HTMLElement {
