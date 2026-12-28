@@ -137,17 +137,27 @@ function scraperSwitchers(html, base, abs) {
     u.slice(i + 1).split('#')[0].split('&').forEach(function (kv) { if (!kv) return; var p = kv.split('='); o = o || {}; o[p[0]] = p.slice(1).join('='); });
     return o;
   };
-  var q0 = queryOf(base) || {}, out = [], seen = {}; // no query: the servers add one (?serv=2)
+  var hostOf = function (u) { return (/^https?:\/\/([^/?#]+)/i.exec(u) || [])[1] || ''; };
+  var pathOf = function (u) { return u.split(/[?#]/)[0].replace(/\/$/, ''); };
+  var q0 = queryOf(base) || {}, groups = {}, seen = {}; // no query: the servers add one (?serv=2)
   (String(html || '').match(/<a\b[^>]*\shref=["'][^"']+["'][^>]*>[\s\S]*?<\/a>/gi) || []).forEach(function (a) {
     var u = abs(/\shref=["']([^"']+)/i.exec(a)[1].replace(/&amp;/g, '&'), base), q = queryOf(u);
-    if (!q || seen[u] || u.split('?')[0].replace(/\/$/, '') !== base.split(/[?#]/)[0].replace(/\/$/, '')) return;
-    var keys = Object.keys(q), diff = keys.filter(function (k) { return q[k] !== q0[k]; });
-    if (Object.keys(q0).some(function (k) { return !(k in q); }) || keys.length - Object.keys(q0).length > 1 || diff.length !== 1) return;
+    if (!q || seen[u] || hostOf(u) !== hostOf(base)) return;
+    // Same page with another server (?serv=2), or the site's other server page (/play/…?serv=2 from /albaplayer/…).
+    var same = pathOf(u) === pathOf(base), ref = same ? q0 : {};
+    var keys = Object.keys(q), diff = keys.filter(function (k) { return q[k] !== ref[k]; });
+    if (Object.keys(ref).some(function (k) { return !(k in q); }) || keys.length - Object.keys(ref).length > 1 || diff.length !== 1) return;
     var k = diff[0], v = q[k];
     var serverish = /serv|srv|player|mirror|source|embed|host|link|watch/i.test(k) ||
       (/^\d{1,2}$/.test(v) && !/^(p|pg|page|paged|vid|v|id|ep|episode|e|season|cat|sort|order|lang|year|y)$/i.test(k));
-    if (serverish) { seen[u] = 1; out.push({ name: a.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim() || 'Server ' + v, url: u }); }
+    if (!serverish) return;
+    seen[u] = 1;
+    var g = pathOf(u) + '?' + k;
+    (groups[g] = groups[g] || []).push({ name: a.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim() || 'Server ' + v, url: u });
   });
+  // The biggest set of such links (2 or more) is the server list.
+  var out = [];
+  Object.keys(groups).forEach(function (g) { if (groups[g].length > out.length) out = groups[g]; });
   return out.length >= 2 ? out : [];
 }
 // Player addresses in page data: every object with a link/url/embed field, named by its server name and the quality around it.
