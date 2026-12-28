@@ -1,5 +1,5 @@
 import { h, clear } from '../dom';
-import { button, errorBox, row, setPicture, spinner, statusBadge, versus } from '../components';
+import { button, errorBox, row, spinner, statusBadge, versus } from '../components';
 import { focusFirst } from '../focus';
 import { go, type ViewContext } from '../router';
 import { openPlayer } from '../player-view';
@@ -64,7 +64,8 @@ export async function renderDetails(el: HTMLElement, ctx: ViewContext) {
   }, '', 'star');
 
   const pimg = h('img', { alt: '' });
-  setPicture(pimg, d.poster);
+  pimg.onerror = () => { pimg.style.visibility = 'hidden'; };
+  if (d.poster) pimg.src = d.poster;
   const vs = versus(d); // a match without a picture: its two teams' logos
   const poster = h('div', { class: 'poster hero-poster' + (d.type === 'sport' || d.type === 'live' ? ' wide' : '') }, vs || h('div', { class: 'poster-fallback' }, d.title.charAt(0).toUpperCase()), vs ? null : pimg);
   const bg = h('div', { class: 'hero-bg' });
@@ -90,7 +91,9 @@ export async function renderDetails(el: HTMLElement, ctx: ViewContext) {
     seasons.sort((a, b) => a - b);
     const epCard = (e: Episode) => {
       const img = h('img', { alt: '', loading: 'lazy' });
-      setPicture(img, e.poster || d.poster);
+      img.onerror = () => { img.style.visibility = 'hidden'; };
+      const src = e.poster || d.poster;
+      if (src) img.src = src;
       const label = (e.episode != null ? 'E' + e.episode + ' · ' : '') + e.title;
       const c = h('button', { class: 'card focusable episode-card' + (e === askedEp ? ' selected' : ''), title: label, onclick: () => playEp(e),
         onfocus: () => { plotEl.textContent = e.plot || d.plot || ''; } },
