@@ -1,7 +1,7 @@
 // Host API level. Bump when the addon API changes incompatibly
 // (same role as Kodi's xbmc.python version or CloudStream's apiVersion).
 export const HOST_API_VERSION = 1;
-export const APP_VERSION = '0.2.46';
+export const APP_VERSION = '0.2.47';
 
 export type AddonType = 'provider' | 'extractor';
 // episode: a card for one episode (opens its show's page). sport: a match. live: a TV channel (both play at once).
