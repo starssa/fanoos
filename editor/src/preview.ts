@@ -9,6 +9,7 @@ import { getAddonSettings, saveAddonSettings } from '../../src/core/settings';
 import { errMsg } from '../../src/core/util';
 import type { AddonManifest, Episode, HomeSection, LinksResult, MediaDetails, MediaItem, MorePage, StreamLink } from '../../src/core/types';
 import type { AddonFiles } from './project';
+import { bridgeActive } from './bridge';
 
 type Tab = 'home' | 'search' | 'settings' | 'console';
 
@@ -89,6 +90,20 @@ export class Preview {
   private message(title: string, detail?: string) {
     if (this.tab === 'console') return; // never wipe the console the user is reading; the error is logged there
     clear(this.body);
+    // The browser refused to read another site (CORS) and the extension is not connected: say how to fix it, once,
+    // instead of the same error for every row (the full text stays in the Console tab).
+    if (detail && !bridgeActive() && /CORS|NetworkError|Failed to fetch/i.test(detail)) {
+      this.body.appendChild(h('div', { class: 'pv-msg' }, h('strong', {}, 'The browser does not let this page read ' + (/https?:\/\/([^/\s]+)/.exec(detail) || ['', 'other sites'])[1]),
+        h('p', {}, 'A web page may only read sites that allow it. To preview any site here:'),
+        h('ol', {},
+          h('li', {}, 'Install the Fanoos Scraper extension (Scraper extension button above).'),
+          h('li', {}, 'Click its button in the browser toolbar → "Allow access to all websites", and accept.'),
+          h('li', {}, 'Still not connected in Firefox: about:addons → Fanoos Scraper → Permissions → turn on "Access your data for all websites".'),
+          h('li', {}, 'Reload this page. The top bar then says the extension is connected.')),
+        h('p', {}, 'Or use the desktop Studio (Windows, Linux AppImage, Mac): it reads every site without the extension.'),
+        h('p', {}, h('small', {}, 'The Fanoos apps are not affected. Details: Console tab.'))));
+      return;
+    }
     this.body.appendChild(h('div', { class: 'pv-msg' }, h('strong', {}, title), detail ? h('p', {}, detail) : null));
   }
 
