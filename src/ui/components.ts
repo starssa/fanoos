@@ -2,7 +2,6 @@ import { h } from './dom';
 import { go, parseRoute, rememberPosition } from './router';
 import { errMsg } from '../core/util';
 import type { MediaItem } from '../core/types';
-import { httpBinary, relayAddress, usesLanRelay } from '../core/platform';
 
 const ICONS: Record<string, string> = {
   home: 'M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z',
@@ -37,34 +36,14 @@ export function button(label: string, onClick: () => unknown, cls = '', ic?: str
 export const LIVE = /live|مباشر|جاري|الآن|en direct|in progress|^\d+'$/i;
 export const ENDED = /ended|finished|انتهت|انتهى|^ft$|full.?time|terminé/i;
 
-/** Shows a picture. One the TV cannot load itself (a site that only sends pictures to its own pages, or a server
- *  the TV cannot talk to) is tried again through the computer relay (serve-repo.py), then downloaded by the app;
- *  still nothing: hidden. */
-export function setPicture(img: HTMLImageElement, url?: string) {
-  if (!url) return;
-  let step = 0;
-  const hide = () => { img.style.visibility = 'hidden'; };
-  img.onerror = () => {
-    step++;
-    if (step === 1 && usesLanRelay()) { img.src = relayAddress(url, url.replace(/^(https?:\/\/[^/]+).*$/i, '$1/')); return; }
-    if (step <= 2 && /^https?:/i.test(url)) {
-      step = 3;
-      httpBinary(url).then((buf) => { const u = URL.createObjectURL(new Blob([buf])); img.onload = () => URL.revokeObjectURL(u); img.src = u; }, (e) => { console.warn('[Fanoos] picture failed:', url, e && e.message); hide(); });
-      return;
-    }
-    console.warn('[Fanoos] picture failed:', url);
-    hide();
-  };
-  img.src = url;
-}
-
 /** A match without its own picture: "logo VS logo" from its two teams (null otherwise). */
 export function versus(item: MediaItem): HTMLElement | null {
   const teams = item.teams || [];
   if (item.poster || teams.length < 2) return null;
   return h('div', { class: 'vs' }, ...teams.slice(0, 2).map((t) => {
     const logo = h('img', { alt: '', loading: 'lazy' });
-    setPicture(logo, t.logo);
+    logo.onerror = () => { logo.style.visibility = 'hidden'; };
+    if (t.logo) logo.src = t.logo;
     return h('div', { class: 'vs-team' }, logo, h('span', {}, t.name || ''));
   }), h('b', { class: 'vs-word' }, 'VS'));
 }
@@ -73,7 +52,8 @@ export const statusBadge = (st: string) => h('div', { class: 'card-badge' + (LIV
 export function card(item: MediaItem, addonId: string, progress?: number): HTMLButtonElement {
   const kind = item.type;
   const img = h('img', { alt: '', loading: 'lazy', decoding: 'async' });
-  setPicture(img, item.poster);
+  img.onerror = () => { img.style.visibility = 'hidden'; };
+  if (item.poster) img.src = item.poster;
   const key = addonId + '|' + item.id;
   const open = () => {
     rememberPosition(key);

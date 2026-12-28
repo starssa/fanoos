@@ -150,12 +150,7 @@ export async function httpRequest(req: HttpRequest): Promise<HttpResponse> {
     } catch { /* relay off: try directly */ }
   }
   // Browser, Tizen (<access origin="*">), webOS: plain fetch.
-  let r: Response;
-  try { r = await fetch(req.url, { method: req.method || 'GET', headers: req.headers, body: req.body }); } catch (e) {
-    // A TV that relies on the computer for this site: say so instead of a bare network error.
-    if (lanRelay && !nativeReferer()) throw new Error('no answer from the computer relay (serve-repo.py at ' + lanRelay + ') and the TV cannot reach this site itself. Start serve-repo.py on the computer.');
-    throw e;
-  }
+  const r = await fetch(req.url, { method: req.method || 'GET', headers: req.headers, body: req.body });
   const headers: Record<string, string> = {};
   r.headers.forEach((v, k) => { headers[k] = v; });
   return { status: r.status, headers, body: await r.text(), url: r.url || req.url };
