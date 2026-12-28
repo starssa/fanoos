@@ -8,6 +8,10 @@ import { library } from '../../core/library';
 import { fmtTime } from '../../core/util';
 import type { Episode, MediaDetails } from '../../core/types';
 
+// play=<token> in a details route: start playing once when the page opens (an episode chosen on its show's page).
+// Tokens already used stay here, so coming Back to the page does not start it again.
+const autoplayed: Record<string, true> = {};
+
 const epLabel = (e: Episode) => (e.season != null ? 'S' + e.season : '') + (e.episode != null ? 'E' + e.episode : '') || e.title;
 
 const LABELS: Record<string, string> = { home: 'Home', search: 'Search', library: 'Library' };
@@ -48,7 +52,11 @@ export async function renderDetails(el: HTMLElement, ctx: ViewContext) {
   const playLabel = askedEp ? 'Play ' + epLabel(askedEp) : prev && (resumeEp || !eps.length)
     ? 'Resume ' + (resumeEp ? epLabel(resumeEp) + ' ' : '') + 'at ' + fmtTime(prev.position)
     : eps.length ? 'Play latest episode' : d.type === 'sport' || d.type === 'live' ? 'Watch' : 'Play';
-  const play = button(playLabel, () => openPlayer({ addonId, item: d, episode: firstEp }), 'btn-primary', 'play');
+  // An episode with its own page: open that page, which plays it; otherwise play from here.
+  const playEp = (e: Episode) => e.page
+    ? go('details', { addon: addonId, id: e.id, from: 'details', play: String(Date.now()) })
+    : openPlayer({ addonId, item: d, episode: e });
+  const play = button(playLabel, () => (firstEp ? playEp(firstEp) : openPlayer({ addonId, item: d })), 'btn-primary', 'play');
 
   const fav = button((await library.isFavorite(addonId, d.id)) ? 'Saved' : 'Save', async () => {
     const on = await library.toggleFavorite(addonId, { id: d.id, title: d.title, poster: d.poster, type: d.type, year: d.year });
@@ -87,7 +95,7 @@ export async function renderDetails(el: HTMLElement, ctx: ViewContext) {
       const src = e.poster || d.poster;
       if (src) img.src = src;
       const label = (e.episode != null ? 'E' + e.episode + ' · ' : '') + e.title;
-      const c = h('button', { class: 'card focusable episode-card' + (e === askedEp ? ' selected' : ''), title: label, onclick: () => openPlayer({ addonId, item: d, episode: e }),
+      const c = h('button', { class: 'card focusable episode-card' + (e === askedEp ? ' selected' : ''), title: label, onclick: () => playEp(e),
         onfocus: () => { plotEl.textContent = e.plot || d.plot || ''; } },
         h('div', { class: 'poster' }, h('div', { class: 'poster-fallback' }, e.episode != null ? 'E' + e.episode : '•'), img,
           resumeEp === e ? h('div', { class: 'progress' }, h('i', { style: { width: Math.round((prev!.position / prev!.duration) * 100) + '%' } })) : null),
@@ -101,6 +109,8 @@ export async function renderDetails(el: HTMLElement, ctx: ViewContext) {
       el.appendChild(row(named ? named.seasonName! : s ? 'Season ' + s : 'Specials', list.map(epCard)));
     });
   }
+  const token = ctx.route.params.play;
+  if (token && !autoplayed[token] && !eps.length) { autoplayed[token] = true; openPlayer({ addonId, item: d }); }
   if (askedCard) { (askedCard as HTMLElement).focus(); (askedCard as HTMLElement).scrollIntoView({ block: 'center', inline: 'center' }); }
   else focusFirst(play.parentElement!);
 }

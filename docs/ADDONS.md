@@ -108,7 +108,8 @@ The fields are:
     `teams: [{ name?, logo? }, { name?, logo? }]` (without a `poster` Fanoos draws "logo VS logo"), `competition?`,
     `status?` (a start time, or "Live" / "Ended").
   - `live`: a TV channel; its page has a Watch button. Extra field: `group?` (News, Sport…).
-- **`Episode`**: `{ id, title, season?, seasonName?, episode?, poster?, plot? }`; no `poster` / `plot`: the show's.
+- **`Episode`**: `{ id, title, season?, seasonName?, episode?, poster?, plot?, page? }`; no `poster` / `plot`: the show's.
+  `page: true`: the episode has its own page: choosing it opens `load(id)` as a details page and starts playing it.
 - **`kind`**: `hls`, `dash`, `file` (mp4/webm), `embed` or `youtube`.
   - `embed`: the address of an embedded player page (an iframe's `src`). Fanoos plays it like this:
     1. YouTube and Dailymotion embeds play in their official players;

@@ -442,10 +442,12 @@ function scraperEngine() {
   // seasonPlot: the plot on that season's own page; an episode without its own plot gets it (else the show's, in the app).
   function episodesIn(html, base, season, inPanel, seasonName, seasonPlot) {
     var E = C.details.episodes, F = [E.title, E.link, E.number, E.poster, E.plot];
+    // Episode pages set up (2 Details → Episode): Fanoos opens the episode's page (load) and plays it; "here": stay on it.
+    var epPage = C.pages && C.pages.episode ? '#fanoos=' + encodeURIComponent(JSON.stringify({ k: 'episode', here: 1 })) : '';
     return (inPanel ? selectWithin(html, E.item, subsOf(F)) : select(html, E.item, subsOf(F))).then(function (items) {
       return Promise.all(items.map(function (it, i) {
         return Promise.all(F.map(function (f, k) { return field(it, f, k); })).then(function (e) {
-          return e[1] ? { id: abs(e[1], base), title: e[0] || 'Episode ' + (i + 1), season: season, seasonName: seasonName || undefined,
+          return e[1] ? { id: abs(e[1], base) + epPage, page: !!epPage || undefined, title: e[0] || 'Episode ' + (i + 1), season: season, seasonName: seasonName || undefined,
             poster: e[3] ? abs(e[3], base) : undefined, plot: e[4] || seasonPlot || undefined, n: digits(e[2]) || epNumber(e[0]), i: i } : null;
         });
       }));
@@ -601,7 +603,7 @@ function scraperEngine() {
         d.series = { id: A(v.seriesLink), title: v.seriesTitle || undefined, poster: A(v.seriesPoster) };
         if (!v.poster && d.series.poster) d.poster = d.series.poster; // no episode picture: the series poster
         var s = d.series.id;
-        if (s && norm(s) !== norm(page)) return get(s).then(function (h2) { return details(s, h2, {}, s); }, function () { return d; });
+        if (s && norm(s) !== norm(page) && !extras(fullId).here) return get(s).then(function (h2) { return details(s, h2, {}, s); }, function () { return d; });
       }
       if (k === 'sport') {
         if (v.team1 || v.team2 || v.logo1 || v.logo2) d.teams = [{ name: v.team1 || undefined, logo: A(v.logo1) }, { name: v.team2 || undefined, logo: A(v.logo2) }];

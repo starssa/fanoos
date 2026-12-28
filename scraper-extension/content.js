@@ -1001,10 +1001,9 @@
     }
     if (ep) {
       var firstEp = qs(ep.item);
-      c.appendChild(fieldRow('Episode title', ep.title, firstEp ? readField(firstEp, ep.title) : '', pickInside('episodes', ep.item, 'episode title'), null, ep.item));
-      c.appendChild(innerField('episodes', 'number', 'Episode number', ep.item, firstEp, 'optional: else the number in its title'));
-      c.appendChild(innerField('episodes', 'poster', 'Episode poster', ep.item, firstEp, 'optional: else the series poster'));
-      c.appendChild(innerField('episodes', 'plot', 'Episode plot', ep.item, firstEp, 'optional: else the season\'s plot'));
+      // Only which links are episodes: their title, poster, plot and watch link come from the episode's own page
+      // (2 Details → Episode), which Fanoos opens and plays.
+      c.appendChild(el('p', { class: 'help' }, 'Choosing an episode in Fanoos opens its page and plays its watch link: set its fields on an episode page (This page is a: Episode).'));
     }
 
   }
