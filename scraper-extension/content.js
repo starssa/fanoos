@@ -443,7 +443,8 @@
   function status(msg, cls) { var s = root.querySelector('.status'); if (s) { s.textContent = msg; s.className = 'status ' + (cls || ''); } }
   // copy: the full value to put on the clipboard when the sample is clicked (an address).
   // scope: the item selector the field is read inside (cards, seasons, episodes); none = the whole page.
-  function fieldRow(label, f, sample, repick, copy, scope) {
+  // setNew(field): when the field is not set yet, its box can be typed in too (selector · attribute, Enter).
+  function fieldRow(label, f, sample, repick, copy, scope, setNew) {
     var smp = el('span', { class: 'sample' }, sample || '—');
     if (copy) copyable(smp, copy);
     var part = function (g) { return g.text != null ? JSON.stringify(g.text) : (g.sel || '(card)') + ' · ' + g.attr; };
@@ -453,7 +454,15 @@
         var more = parts.slice(1).map(function (p) { return p.text != null ? { text: p.text } : { sel: p.sel, attr: p.attr || 'text' }; });
         if (more.length) f.and = more; else delete f.and;
       });
+    }, true) : setNew ? selInput('', function (parts) {
+      var first = parts[0];
+      if (!first) return;
+      var nf = first.text != null ? { sel: '', attr: 'text', text: first.text } : { sel: first.sel, attr: first.attr || 'text' };
+      var more = parts.slice(1).map(function (p) { return p.text != null ? { text: p.text } : { sel: p.sel, attr: p.attr || 'text' }; });
+      if (more.length) nf.and = more;
+      set(function (s) { setNew(s, nf); });
     }, true) : el('code', {}, 'not set');
+    if (!f && setNew) { code.placeholder = 'not set: pick, or type  selector · attribute  then Enter'; }
     var row = el('div', { class: 'field' }, el('span', { class: 'lbl' }, label), code, smp, btn('Pick', repick, 'small'));
     return f ? showOn(row, function () {
       return [f].concat(f.and || []).reduce(function (all, g) { return g.text != null ? all : all.concat(matches(g.sel, scope)); }, []);
@@ -911,14 +920,15 @@
       } catch (e) { return '(selector not on this page)'; }
     }
     if (PAGE_FIELDS[pk]) return kindFields(pk);
-    c.appendChild(fieldRow('Title', D.title, sample(D.title), pg('title', 'title', function () { return 'text'; })));
-    c.appendChild(fieldRow('Plot', D.plot, sample(D.plot), pg('plot', 'description / plot', function () { return 'text'; })));
-    c.appendChild(fieldRow('Poster', D.poster, sample(D.poster), pg('poster', 'poster image', imageAttr)));
+    var typed = function (key) { return function (s, nf) { s.details[key] = nf; }; };
+    c.appendChild(fieldRow('Title', D.title, sample(D.title), pg('title', 'title', function () { return 'text'; }), null, null, typed('title')));
+    c.appendChild(fieldRow('Plot', D.plot, sample(D.plot), pg('plot', 'description / plot', function () { return 'text'; }), null, null, typed('plot')));
+    c.appendChild(fieldRow('Poster', D.poster, sample(D.poster), pg('poster', 'poster image', imageAttr), null, null, typed('poster')));
     if (pk === 'movie') {
       c.appendChild(el('p', { class: 'help' }, 'Player on another page? Pick the Watch link (the button, link or player frame that opens it): the addon scans that page for video sources too. Also shown at the top of 3 Video.'));
       var watchVal = D.watch && watchLink(sample(D.watch, true));
       c.appendChild(fieldRow('Watch link', D.watch, (watchVal || '').slice(0, 80), function () { pickWatch(); },
-        watchVal && !/^\(selector/.test(watchVal) ? absUrl(watchVal, location.href) : ''));
+        watchVal && !/^\(selector/.test(watchVal) ? absUrl(watchVal, location.href) : '', null, typed('watch')));
       return;
     }
     // An episode's, match's or channel's page: that kind's fields (S.pages[kind]).
@@ -935,7 +945,8 @@
             set(function (s) { s.pages = s.pages || {}; (s.pages[k] = s.pages[k] || {})[key] = { sel: pageSelector(a || t), attr: attrOf(key, a || t) }; });
           });
         };
-        var r = fieldRow(kf[1], f, (val || '').slice(0, 80), pickIt, isLink && val && !/^\(selector/.test(val) ? absUrl(val, location.href) : '');
+        var r = fieldRow(kf[1], f, (val || '').slice(0, 80), pickIt, isLink && val && !/^\(selector/.test(val) ? absUrl(val, location.href) : '', null,
+          function (s, nf) { s.pages = s.pages || {}; (s.pages[k] = s.pages[k] || {})[key] = nf; });
         if (f) r.appendChild(btn('×', function () { set(function (s) { delete s.pages[k][key]; }); }, 'small'));
         c.appendChild(r);
       });
@@ -1202,8 +1213,8 @@
     c.appendChild(el('h4', {}, '② Source cards'));
     c.appendChild(el('p', { class: 'help' }, 'The server buttons or cards' + (W ? ' on the watch page' : '') + ': pick one, the addon reads them all.'));
     var LS = S.links.source;
-    c.appendChild(LS ? fieldRow('Source cards', LS, matches(LS.sel).length + ' on this page', pickSource)
-      : el('div', { class: 'field' }, el('span', { class: 'lbl' }, 'Source cards'), el('code', {}, 'not set (optional)'), el('span', { class: 'sample' }, '—'), btn('Pick', pickSource, 'small')));
+    c.appendChild(fieldRow('Source cards', LS, LS ? matches(LS.sel).length + ' on this page' : 'optional', pickSource, null, null,
+      function (s, nf) { s.links.source = { sel: nf.sel, attr: nf.attr === 'text' ? 'href' : nf.attr }; }));
     c.appendChild(el('h4', {}, '③ Sources found on this page'));
     var live = scraperSources(nodesIn(document), document.documentElement.outerHTML, location.href, absUrl);
     live.sort(function (a, b) { return (a.kind === 'embed') - (b.kind === 'embed'); });
