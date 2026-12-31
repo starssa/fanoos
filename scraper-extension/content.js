@@ -1331,10 +1331,8 @@
     var p = problems();
     var name = el('input', { value: S.name, 'aria-label': 'Addon name' });
     name.addEventListener('change', function () { set(function (s) { s.name = name.value.trim() || s.name; }); });
-    var type = el('select', { 'aria-label': 'Content type' });
-    ['movie', 'series', 'anime', 'live', 'other'].forEach(function (t) { var o = el('option', { value: t }, t); if (t === S.type) o.selected = true; type.appendChild(o); });
-    type.addEventListener('change', function () { set(function (s) { s.type = type.value; }); });
-    c.appendChild(el('div', { class: 'rowedit' }, name, type));
+    // No addon-wide type: each row's "Cards are" says what its cards are (S.type stays the default for old rows).
+    c.appendChild(el('div', { class: 'rowedit' }, name));
     // Same ID as an installed addon = Fanoos updates that addon instead of adding a second one.
     var idIn = el('input', { value: addonId().replace(/^provider\./, ''), placeholder: autoId().replace(/^provider\./, ''), 'aria-label': 'Addon ID', spellcheck: 'false' });
     idIn.addEventListener('change', function () {
