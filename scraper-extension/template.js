@@ -83,7 +83,9 @@ function scraperSources(nodes, html, base, abs) {
   var NOT_PLAYER = /youtube|youtu\.be|dailymotion|google|gstatic|apple\.com|schema\.org|w3\.org|cloudflare|jsdelivr|unpkg|jquery|gravatar|wp\.com|wordpress|themoviedb|tmdb\.org|imdb\.com/i;
   var scripts = String(html || '').match(/<script\b[^>]*>[\s\S]*?<\/script>/gi) || [];
   scripts.forEach(function (s) {
-    s = s.replace(/\\u002[fF]/g, '/').replace(/\\u0026/g, '&').replace(/\\+\//g, '/');
+    s = s.replace(/\\u([0-9a-fA-F]{4})/g, function (m, h) { return String.fromCharCode(parseInt(h, 16)); }).replace(/\\+\//g, '/').replace(/\\(["'])/g, '$1');
+    // A player frame written as text in a script (window.sources = ["<iframe src=…>"]): whatever its address looks like.
+    (s.match(/<iframe\b[^>]*\ssrc=["'][^"']+/gi) || []).forEach(function (t) { var u = toUrl(t); if (u) add('Player', u); });
     (s.match(/https?:\/\/[^"'\s<>\\`]+/g) || []).forEach(function (u) {
       u = u.replace(/[),;\]}]+$/, '');
       if (host(u) === host(base) || NOT_PLAYER.test(host(u)) || !PLAYER_PATH.test(u.replace(/^https?:\/\/[^\/]+/, ''))) return;
