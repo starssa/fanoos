@@ -381,15 +381,28 @@ function scraperEngine() {
 
   // {page} in a URL = paging; the token remembers the first id so a site that ignores the page number can't loop forever.
   // page1: the address of page 1 as the site links it (often without a number). More only while the page links to the next one.
-  // A row's own cards (row.list) or, by default, the addon's (C.list, those of the first row); its tabs use the row's.
-  // r.cardsOf: the address of another row whose cards it shares.
+  // The cards a row or a tab (sub-row) reads. ri: a row's index, or "row.tab" for a tab. Its own (list), those of
+  // another row or tab (cardsOf: that one's address), else a tab its row's, a row the addon's (C.list, the first row's).
+  function lines() {
+    var out = [];
+    (C.rows || []).forEach(function (r, i) {
+      out.push({ n: r, key: i, up: -1 });
+      var up = out.length - 1;
+      (r.tabs || []).forEach(function (t, k) { out.push({ n: t, key: i + '.' + k, up: up }); });
+    });
+    return out;
+  }
   function rulesOf(ri, depth) {
-    var r = ri != null && C.rows && C.rows[ri];
-    if (r && r.list) return r.list;
-    if (r && r.cardsOf && (depth || 0) < 4) {
-      for (var j = 0; j < C.rows.length; j++) if (j !== ri && C.rows[j].url === r.cardsOf) return rulesOf(j, (depth || 0) + 1);
+    if (ri == null) return C.list;
+    var ls = lines(), li = -1;
+    for (var i = 0; i < ls.length; i++) if (String(ls[i].key) === String(ri)) li = i;
+    var x = ls[li];
+    if (!x) return C.list;
+    if (x.n.list) return x.n.list;
+    if (x.n.cardsOf && (depth || 0) < 6) {
+      for (var j = 0; j < ls.length; j++) if (j !== li && ls[j].n.url === x.n.cardsOf) return rulesOf(ls[j].key, (depth || 0) + 1);
     }
-    return C.list;
+    return x.up >= 0 ? rulesOf(ls[x.up].key, (depth || 0) + 1) : C.list;
   }
   function pageTpl(url, rules) { var R = (rules || C.list).pager; return url.indexOf('{page}') >= 0 || !R ? url : scraperPagerApply(url, R); }
   function norm(u) { return String(u).replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''); }
@@ -554,7 +567,7 @@ function scraperEngine() {
       return Promise.all(C.rows.map(function (r, ri) {
         var R = rulesOf(ri);
         // Sub-menu tabs: Fanoos loads a tab with getMore(its token), page 1 of that tab's address.
-        var tabs = (r.tabs || []).map(function (t) { return { title: t.title, more: JSON.stringify({ t: pageTpl(t.url, R), n: 1, q: '', k: 'l', p: t.url, r: ri }) }; });
+        var tabs = (r.tabs || []).map(function (t, k) { var key = ri + '.' + k; return { title: t.title, more: JSON.stringify({ t: pageTpl(t.url, rulesOf(key)), n: 1, q: '', k: 'l', p: t.url, r: key }) }; });
         return paged(pageTpl(r.url, R), 1, '', 'l', undefined, r.url.indexOf('{page}') < 0 ? r.url : '', ri).then(function (p) { return { title: r.title, items: p.items, more: p.more, tabs: tabs.length ? tabs : undefined, first: r.first }; },
           function (e) { errors.push(r.title + ': ' + e.message); fanoos.log(r.title + ': ' + e.message); return null; });
       })).then(function (rows) {
