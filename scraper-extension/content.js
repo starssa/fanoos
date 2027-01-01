@@ -23,6 +23,17 @@
     var m = document.querySelector('meta[property="og:site_name"]');
     return (m && m.content.trim()) || location.hostname.replace(/^www\./, '');
   }
+  // The site moved (shooflive.vip → shooflive.cloud): every address of the project that is on the old host goes to the new
+  // one (rows, tabs, search, pattern, links…), in one go. to: any address on the new site.
+  function moveSite(p, to) {
+    var from = new URL(p.site).host, host = new URL(to).host;
+    if (from === host) return p;
+    var esc = from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    var q = JSON.parse(JSON.stringify(p).replace(new RegExp('//' + esc + '(?=[/"\'?#:]|$)', 'g'), '//' + host));
+    q.site = new URL(to).origin + '/';
+    q.watchHosts = (q.watchHosts || []).filter(function (h) { return h !== host; });
+    return q;
+  }
   function fresh() {
     var site = location.origin + '/';
     return {
@@ -501,7 +512,8 @@
   function render() {
     var c = root.querySelector('.content'), keep = c.scrollTop;
     c.innerHTML = '';
-    if (siteNotice) c.appendChild(el('div', { class: 'found' }, siteNotice.text + ' ', btn(siteNotice.label, siteNotice.act, 'small')));
+    if (siteNotice) c.appendChild(el('div', { class: 'found' }, siteNotice.text + ' ', btn(siteNotice.label, siteNotice.act, 'small'),
+      siteNotice.label2 ? ' ' : null, siteNotice.label2 ? btn(siteNotice.label2, siteNotice.act2, 'small') : null));
     root.querySelectorAll('.tabs button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-tab') === S.tab); });
     ({ list: tabList, search: tabSearch, details: tabDetails, video: tabVideo, export: tabExport })[S.tab](c);
     c.scrollTop = keep;
@@ -1377,6 +1389,11 @@
     name.addEventListener('change', function () { set(function (s) { s.name = name.value.trim() || s.name; }); });
     // No addon-wide type: each row's "Cards are" says what its cards are (S.type stays the default for old rows).
     c.appendChild(el('div', { class: 'rowedit' }, name));
+    // The site's address: change it here and every address of the addon on that site follows (the site moved).
+    c.appendChild(el('div', { class: 'field' }, el('span', { class: 'lbl' }, 'Site'), textInput(S.site, 'https://site/', function (v) {
+      try { return /^https?:\/\/[^/]+/.test(v) && new URL(v) ? '' : 'Site: a full address like https://site.com/'; } catch (e) { return 'Site: a full address like https://site.com/'; }
+    }, function (v) { var from = new URL(S.site).host; S = moveSite(S, v); save(); render(); status(from + ' → ' + new URL(v).host + ': all addresses changed.', 'ok'); }),
+      el('span', { class: 'sample' }, 'site moved? type the new address: rows, search and links follow')));
     // Same ID as an installed addon = Fanoos updates that addon instead of adding a second one.
     var idIn = el('input', { value: addonId().replace(/^provider\./, ''), placeholder: autoId().replace(/^provider\./, ''), 'aria-label': 'Addon ID', spellcheck: 'false' });
     idIn.addEventListener('change', function () {
@@ -1434,12 +1451,13 @@
         v[2]++; // the next export is a newer version: Fanoos updates the installed addon
         var keep = { dock: S.dock, width: S.width, live: S.live };
         S = { site: cfg.site, name: man.name || cfg.site, type: cfg.type || 'movie', tab: 'list', rows: cfg.rows || [], list: cfg.list || null,
-          search: cfg.search || null, details: cfg.details || {}, links: cfg.links || {}, version: v.join('.') };
+          search: cfg.search || null, details: cfg.details || {}, pages: cfg.pages || {}, links: cfg.links || {}, version: v.join('.') };
         if (man.id && man.id !== autoId()) S.id = man.id;
         Object.keys(keep).forEach(function (k) { if (keep[k] != null) S[k] = keep[k]; });
         save();
         siteNotice = cfg.site === location.origin + '/' ? null : { text: 'Imported ' + S.name + ' (made on ' + cfg.site + ').', label: 'Open that site to edit it',
-          act: function () { location.href = cfg.site; } };
+          act: function () { location.href = cfg.site; },
+          label2: 'The site moved here', act2: function () { siteNotice = null; S = moveSite(S, location.href); save(); render(); status('All addresses now use ' + location.host + '.', 'ok'); } };
         render();
         refreshLive();
         status('Imported ' + S.name + ' — the next export is version ' + S.version + '.', 'ok');
@@ -1776,8 +1794,9 @@
         act: function () { siteNotice = null; S.watchHosts = S.watchHosts.filter(function (h) { return h !== location.host; }); save(); S = fresh(); save(); render(); } };
     } else if (saved && saved.site !== S.site) {
       var prev = saved;
-      siteNotice = { text: 'New addon for ' + location.hostname + '. Is this the watch page of the ' + prev.name + ' addon instead?', label: 'Yes, its watch page',
-        act: function () { siteNotice = null; asWatchSite(); render(); } };
+      siteNotice = { text: 'New addon for ' + location.hostname + '. Is this the watch page of the ' + prev.name + ' addon instead, or has ' + new URL(prev.site).hostname + ' moved here?', label: 'Yes, its watch page',
+        act: function () { siteNotice = null; asWatchSite(); render(); },
+        label2: 'The site moved here', act2: function () { siteNotice = null; S = moveSite(prev, location.href); save(); render(); status('All addresses now use ' + location.host + '.', 'ok'); } };
     }
     build();
     render();
