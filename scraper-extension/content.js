@@ -345,25 +345,27 @@
   // A card holds only its title, poster, page and (episodes) number; everything else is picked on its page (2 Details).
   var CARD_FIELDS = [['title', 'Title'], ['poster', 'Poster'], ['link', 'Page']];
   var KIND_FIELDS = {
-    movie: CARD_FIELDS, series: CARD_FIELDS, sport: CARD_FIELDS, live: CARD_FIELDS,
+    movie: CARD_FIELDS, series: CARD_FIELDS, live: CARD_FIELDS,
+    // A match is read from its card only (no details page): a title or the two teams (Fanoos shows "Team 1 VS Team 2"),
+    // a poster or the two logos, the info (start time, Live, Ended) and the page to play.
+    sport: [['title', 'Match title'], ['team1', 'Team 1'], ['team2', 'Team 2'], ['poster', 'Match poster'], ['logo1', 'Team 1 logo'], ['logo2', 'Team 2 logo'],
+      ['status', 'Info (time / live / ended)'], ['link', 'Watch link']],
     episode: CARD_FIELDS.concat([['number', 'Episode number']]),
   };
   var KIND_HELP = {
     movie: 'Plot and watch link: on the movie page, in 2 Details.',
     series: 'Seasons and episodes: on a series page, in 2 Details.',
     episode: 'Episode number is optional (else the number in the title). Opening an episode shows its series page: pick the Series link on an episode page, in 2 Details.',
-    sport: 'Teams, logos, competition, status and watch link: on a match page, in 2 Details.',
+    sport: 'Everything is on the card: a match title or Team 1 + Team 2, a match poster or the two logos, the info, and the watch link. Opening it in Fanoos plays it.',
     live: 'Group and watch link: on a channel page, in 2 Details.',
   };
   // What 2 Details picks on an episode's, match's or channel's page (movie and series pages: S.details).
   var PAGE_FIELDS = {
     episode: [['title', 'Episode title'], ['poster', 'Episode poster'], ['number', 'Episode number'], ['plot', 'Episode plot'], ['watch', 'Watch link'],
       ['seriesTitle', 'Series title'], ['seriesPoster', 'Series poster'], ['seriesLink', 'Series link']],
-    sport: [['title', 'Match title'], ['poster', 'Match poster'], ['team1', 'Team 1'], ['logo1', 'Team 1 logo'], ['team2', 'Team 2'], ['logo2', 'Team 2 logo'],
-      ['competition', 'Competition'], ['status', 'Status'], ['watch', 'Watch link']],
     live: [['title', 'Channel name'], ['poster', 'Channel logo'], ['group', 'Group'], ['watch', 'Watch link']],
   };
-  var PAGE_KINDS = [['movie', 'Movie'], ['series', 'Series'], ['episode', 'Episode'], ['sport', 'Match'], ['live', 'Channel']];
+  var PAGE_KINDS = [['movie', 'Movie'], ['series', 'Series'], ['episode', 'Episode'], ['live', 'Channel']];
   // The Watch link of the kind of page 2 Details is set to (the Video step scans its page).
   function curWatch() { var k = S.pageKind, P = S.pages && S.pages[k]; return (P && P.watch) || S.details.watch; }
   function kindOf(L) { return (L && L.kind) || S.type || 'movie'; }
@@ -1001,7 +1003,6 @@
     function kindFields(k) {
       var P = (S.pages && S.pages[k]) || {};
       if (k === 'episode') c.appendChild(el('p', { class: 'help' }, 'Series link: the link from this episode to its series (breadcrumb, series name…). Opening an episode in Fanoos then shows the series page with that episode selected.'));
-      if (k === 'sport') c.appendChild(el('p', { class: 'help' }, 'Pick the Match poster, or the two teams and their logos (Fanoos draws "logo VS logo"). Status: the start time, or Live / Ended.'));
       PAGE_FIELDS[k].forEach(function (kf) {
         var key = kf[0], f = P[key], isLink = /link|watch/i.test(key);
         var val = f ? (isLink ? watchLink(sample(f, true)) : sample(f)) : '';

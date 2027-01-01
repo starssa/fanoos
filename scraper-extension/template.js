@@ -345,13 +345,20 @@ function scraperEngine() {
   }
 
   // A card holds its title, poster, page (link) and, for episodes, its number; the rest is read on its page (load()).
-  var CARD_KEYS = ['title', 'link', 'poster', 'number'];
+  var CARD_KEYS = ['title', 'link', 'poster', 'number', 'team1', 'team2', 'logo1', 'logo2', 'status'];
   function digits(v) { var m = /\d+/.exec(v || ''); return m ? parseInt(m[0], 10) : undefined; }
   function cardItem(v, url, kind) {
     var x = { id: abs(v.link, url), title: v.title || v.link, poster: v.poster ? abs(v.poster, url) : undefined, type: kind };
     if (kind === 'episode') x.episode = digits(v.number) || epNumber(v.title) || undefined;
+    if (kind === 'sport') { // all on the card: "Team 1 VS Team 2", their logos, the info; Fanoos plays it at once
+      var A = function (u) { return u ? abs(u, url) : undefined; };
+      if (v.team1 || v.team2 || v.logo1 || v.logo2) x.teams = [{ name: v.team1 || undefined, logo: A(v.logo1) }, { name: v.team2 || undefined, logo: A(v.logo2) }];
+      if (!v.title && (v.team1 || v.team2)) x.title = (v.team1 || '?') + ' VS ' + (v.team2 || '?');
+      if (v.status) x.status = v.status;
+      return x;
+    }
     // load() and loadLinks() only get the id back: it says which kind of page it is (#fanoos={"k":…}).
-    if (kind === 'episode' || kind === 'sport' || kind === 'live') x.id += '#fanoos=' + encodeURIComponent(JSON.stringify({ k: kind }));
+    if (kind === 'episode' || kind === 'live') x.id += '#fanoos=' + encodeURIComponent(JSON.stringify({ k: kind }));
     return x;
   }
 

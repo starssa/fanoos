@@ -104,7 +104,7 @@ The fields are:
   - `episode`: its show's page with this episode selected: `load(series.id)` (or `load(id)` when there is no
     `series.id`), and the episode whose `id` matches is focused and played first.
     Extra fields: `series: { id?, title?, poster? }`, `season?`, `episode?` (its number).
-  - `sport`: a match; its page (`load(id)`) has a Watch button. Extra fields (on the item or the details):
+  - `sport`: a match; it plays at once (`loadLinks(id)`), all it shows is on the item. Extra fields:
     `teams: [{ name?, logo? }, { name?, logo? }]` (without a `poster` Fanoos draws "logo VS logo"), `competition?`,
     `status?` (a start time, or "Live" / "Ended").
   - `live`: a TV channel; its page has a Watch button. Extra field: `group?` (News, Sport…).

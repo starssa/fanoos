@@ -1,7 +1,8 @@
 import { h } from './dom';
 import { go, parseRoute, rememberPosition } from './router';
 import { errMsg } from '../core/util';
-import type { MediaItem } from '../core/types';
+import { openPlayer } from './player-view';
+import type { MediaDetails, MediaItem } from '../core/types';
 
 const ICONS: Record<string, string> = {
   home: 'M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z',
@@ -77,6 +78,7 @@ export function card(item: MediaItem, addonId: string, progress?: number): HTMLB
   const key = addonId + '|' + item.id;
   const open = () => {
     rememberPosition(key);
+    if (kind === 'sport') { openPlayer({ addonId, item: item as MediaDetails }); return; } // a match: everything is on its card, play it
     // An episode opens its show's page (via series.id, or the addon's load()) with that episode selected.
     const params: Record<string, string> = { addon: addonId, id: (kind === 'episode' && item.series && item.series.id) || item.id, from: parseRoute().name };
     if (kind === 'episode') params.ep = item.id;
