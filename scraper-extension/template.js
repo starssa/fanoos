@@ -163,6 +163,79 @@ function scraperSwitchers(html, base, abs) {
   return out.length >= 2 ? out : [];
 }
 // Player addresses in page data: every object with a link/url/embed field, named by its server name and the quality around it.
+// Cards that the page's own script draws from data written in the page (a JSON script, or `x = [{…}]` in a script):
+// they are not in the downloaded HTML, but their data is. These read that data.
+function scraperScripts(html) {
+  var out = [], re = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi, m;
+  while ((m = re.exec(String(html || '')))) out.push({ attrs: m[1], text: m[2] });
+  return out;
+}
+// s[i] is "[" or "{": the index just after its closing bracket (strings skipped), or -1.
+function scraperBracket(s, i) {
+  var depth = 0, q = null;
+  for (var k = i; k < s.length; k++) {
+    var ch = s.charAt(k);
+    if (q) { if (ch === '\\') k++; else if (ch === q) q = null; continue; }
+    if (ch === '"' || ch === "'") q = ch;
+    else if (ch === '[' || ch === '{') depth++;
+    else if (ch === ']' || ch === '}') { depth--; if (!depth) return k + 1; }
+  }
+  return -1;
+}
+function scraperDig(o, path) {
+  (path ? String(path).split('.') : []).forEach(function (p) { o = o == null ? undefined : o[p]; });
+  return o;
+}
+// Every list of objects in the page's data: { where: { attr | index | name }, path, list }.
+function scraperDataArrays(html) {
+  var found = [];
+  var walk = function (o, path, where, depth) {
+    if (Array.isArray(o) && o.length && o[0] && typeof o[0] === 'object' && !Array.isArray(o[0])) found.push({ where: where, path: path, list: o });
+    else if (o && typeof o === 'object' && depth < 4) Object.keys(o).forEach(function (k) { walk(o[k], path ? path + '.' + k : k, where, depth + 1); });
+  };
+  scraperScripts(html).forEach(function (sc, i) {
+    var t = sc.text.trim(), j = null;
+    if (/^[\[{]/.test(t)) { try { j = JSON.parse(t); } catch (e) { j = null; } }
+    if (j) {
+      var key = (/\b(id=["'][^"']+["']|data-[\w-]+)/i.exec(sc.attrs) || [])[1];
+      walk(j, '', key ? { attr: key } : { index: i }, 0);
+      return;
+    }
+    var re = /([\w$.]+)\s*=\s*(\[\s*\{)/g, m;
+    while ((m = re.exec(t))) {
+      var s0 = m.index + m[0].length - m[2].length, e = scraperBracket(t, s0);
+      if (e < 0) continue;
+      try { walk(JSON.parse(t.slice(s0, e)), '', { name: m[1] }, 0); } catch (x) { /* not JSON */ }
+    }
+  });
+  return found;
+}
+// The list a row's cards come from (data.where, data.path), in this page.
+function scraperDataList(html, data) {
+  var w = data.where || {}, hit = null;
+  html = String(html || '');
+  if (w.name) {
+    var m = new RegExp(w.name.replace(/[.$]/g, '\\$&') + '\\s*=\\s*\\[').exec(html);
+    if (!m) return [];
+    var s0 = m.index + m[0].length - 1, e = scraperBracket(html, s0);
+    try { hit = JSON.parse(html.slice(s0, e)); } catch (x) { return []; }
+  } else {
+    var scs = scraperScripts(html), sc = w.attr ? scs.filter(function (x) { return x.attrs.indexOf(w.attr) >= 0; })[0] : scs[w.index];
+    if (!sc) return [];
+    try { hit = JSON.parse(sc.text.trim()); } catch (x) { return []; }
+  }
+  var arr = scraperDig(hit, data.path);
+  return Array.isArray(arr) ? arr : [];
+}
+// A match's start (an ISO date) → its info: the local start time, "Live" during it, "Ended" after (duration in minutes).
+function scraperWhen(v, minutes) {
+  var t = Date.parse(v);
+  if (!/\d{4}-\d\d-\d\dT/.test(v) || isNaN(t)) return v;
+  var now = Date.now(), d = new Date(t), p = function (n) { return (n < 10 ? '0' : '') + n; };
+  if (now < t) return p(d.getHours()) + ':' + p(d.getMinutes());
+  return now < t + (parseFloat(minutes) || 120) * 60000 ? 'Live' : 'Ended';
+}
+
 function scraperDataLinks(data, base, abs) {
   var out = [], seen = {}, FIELDS = ['link', 'url', 'embed', 'embed_url', 'embedUrl', 'iframe', 'player', 'file', 'src', 'stream'];
   function walk(o, quality, depth) {
@@ -367,6 +440,16 @@ function scraperEngine() {
     var keys = CARD_KEYS.filter(function (k) { return rules[k]; }), kind = rules.kind || C.type || 'movie';
     return get(url).then(function (html) {
       if (onHtml) onHtml(html);
+      if (rules.data) { // cards from the page's data (drawn by its script): one object per card, fields are paths in it
+        var F = rules.data.fields || {}, arr = scraperDataList(html, rules.data);
+        if (strict && !arr.length) throw new Error('Downloaded ' + url + ' but its card data is not there any more: set the cards again in the scraper.');
+        return arr.map(function (o) {
+          var v = {};
+          Object.keys(F).forEach(function (k) { var x = scraperDig(o, F[k]); v[k] = x == null || typeof x === 'object' ? '' : String(x); });
+          if (v.status) v.status = scraperWhen(v.status, v.duration);
+          return v.link ? cardItem(v, url, kind) : null;
+        });
+      }
       return select(html, rules.item, subsOf(keys.map(function (k) { return rules[k]; }))).then(function (items) {
         if (strict && !items.length) {
           throw new Error('Downloaded ' + url + ' but no cards match "' + rules.item + '". ' +

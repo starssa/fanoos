@@ -376,6 +376,75 @@
     return t.tagName === 'IMG' ? 'alt|title' : 'text';
   }
 
+  // The page as downloaded (what the addon gets), for this address; null while it loads (then the panel redraws).
+  var rawPage = null;
+  function rawHtml() {
+    if (rawPage && rawPage.url === location.href) return rawPage.html;
+    rawPage = { url: location.href, html: null };
+    fetch(location.href, { credentials: 'include' }).then(function (r) { return r.text(); }).then(function (t) { rawPage = { url: location.href, html: t }; render(); },
+      function () { rawPage = { url: location.href, html: '' }; });
+    return null;
+  }
+  function rawCount(html, sel) { try { return queryAll(new DOMParser().parseFromString(html, 'text/html'), sel).length; } catch (e) { return -1; } }
+  function flatData(o, pre, out) {
+    Object.keys(o || {}).forEach(function (k) {
+      var v = o[k], p = pre ? pre + '.' + k : k;
+      if (v && typeof v === 'object' && !Array.isArray(v)) flatData(v, p, out);
+      else if (v != null && typeof v !== 'object') out[p] = String(v);
+    });
+    return out;
+  }
+  // Which list in the page data holds the cards, and which value in it is each field: the card's values (title, link,
+  // logos…) are looked up in the objects of every list; the list and object that match most win.
+  function dataMapping(card, L, kind) {
+    if (!rawPage || !rawPage.html) return null;
+    var samples = {}, norm = function (v) { return String(v || '').trim().replace(/\s+/g, ' ').toLowerCase(); };
+    var absn = function (v) { try { return new URL(v, location.href).href; } catch (e) { return v; } };
+    KIND_FIELDS[kind].forEach(function (kf) { if (L[kf[0]]) samples[kf[0]] = readField(card, L[kf[0]]); });
+    var best = null;
+    scraperDataArrays(rawPage.html).forEach(function (a) {
+      a.list.slice(0, 60).forEach(function (o) {
+        var fl = flatData(o, '', {}), fields = {}, score = 0;
+        Object.keys(samples).forEach(function (k) {
+          var sv = samples[k];
+          if (!sv) return;
+          var hit = Object.keys(fl).filter(function (p) { return norm(fl[p]) === norm(sv) || (/^https?:|^\//.test(fl[p]) && absn(fl[p]) === absn(sv)); })[0];
+          if (hit) { fields[k] = hit; score++; }
+        });
+        if (!best || score > best.score) best = { score: score, where: a.where, path: a.path, fields: fields, sample: fl };
+      });
+    });
+    if (!best || !best.score) return null;
+    if (kind === 'sport') { // the card shows a time or Live / Ended worked out from a start date in the data
+      var when = Object.keys(best.sample).filter(function (p) { return /\d{4}-\d\d-\d\dT/.test(best.sample[p]); })[0];
+      if (when && !best.fields.status) best.fields.status = when;
+      var du = Object.keys(best.sample).filter(function (p) { return /duration|length|minutes/i.test(p); })[0];
+      if (du) best.fields.duration = du;
+      var F = best.fields; // a title or poster that is just one team's: Fanoos shows "Team 1 VS Team 2" and both logos
+      if (F.title && (F.title === F.team1 || F.title === F.team2)) delete F.title;
+      if (F.poster && (F.poster === F.logo1 || F.poster === F.logo2)) delete F.poster;
+    }
+    return { where: best.where, path: best.path, fields: best.fields };
+  }
+  // A row whose cards come from the page data: each field is a path in one card's object (team1.nameEn), typed or kept.
+  function dataCards(c, L, kind, edit) {
+    var raw = rawHtml(), arr = raw ? scraperDataList(raw, L.data) : null, w = L.data.where || {};
+    var where = w.name ? 'the script value ' + w.name : w.attr ? 'the script with ' + w.attr : 'script ' + (w.index + 1);
+    c.appendChild(el('div', { class: 'found' }, (arr ? arr.length : '…') + ' cards in the page data (' + where + (L.data.path ? ' → ' + L.data.path : '') + ') · ',
+      btn('Use the page\'s cards again', function () { edit(function (l) { delete l.data; }); }, 'small')));
+    var keys = KIND_FIELDS[kind].concat(kind === 'sport' ? [['duration', 'Duration (minutes)']] : []);
+    keys.forEach(function (kf) {
+      var key = kf[0], path = (L.data.fields || {})[key] || '';
+      var val = arr && arr[0] && path ? scraperDig(arr[0], path) : '';
+      if (key === 'status' && val) val = val + ' → ' + scraperWhen(String(val), arr && arr[0] && L.data.fields.duration ? scraperDig(arr[0], L.data.fields.duration) : 0);
+      c.appendChild(el('div', { class: 'field' }, el('span', { class: 'lbl' }, kf[1]),
+        textInput(path, 'path in a card\'s data, e.g. team1.name', null, function (v) {
+          edit(function (l) { l.data.fields = l.data.fields || {}; if (v) l.data.fields[key] = v; else delete l.data.fields[key]; });
+        }), el('span', { class: 'sample' }, val == null || typeof val === 'object' ? '' : String(val).slice(0, 80))));
+    });
+    if (arr && arr[0]) c.appendChild(el('p', { class: 'help' }, 'One card\'s data: ' + JSON.stringify(arr[0]).slice(0, 400)));
+  }
+
   // The cards of a list config (default: the row being set up, else the first row's).
   function listItems(L) {
     L = L || (S.cfgRow != null ? lineList(S.cfgRow) : S.list);
@@ -410,7 +479,8 @@
       'var SCRAPER_OFFICIAL = ' + SCRAPER_OFFICIAL.toString() + ';\n' + scraperWatchLinks.toString() + '\n\n' + scraperWatchPattern.toString() + '\n\n' +
       scraperApplyPattern.toString() + '\n\n' +
       scraperPagerRule.toString() + '\n\n' + scraperPagerApply.toString() + '\n\n' +
-      'var SCRAPER_INERTIA_PROPS = ' + JSON.stringify(SCRAPER_INERTIA_PROPS) + ';\n' + scraperInertia.toString() + '\n\n' + scraperFrames.toString() + '\n\n' + scraperSwitchers.toString() + '\n\n' + scraperDataLinks.toString() + '\n\n' + body(scraperEngine);
+      'var SCRAPER_INERTIA_PROPS = ' + JSON.stringify(SCRAPER_INERTIA_PROPS) + ';\n' + scraperInertia.toString() + '\n\n' + scraperFrames.toString() + '\n\n' + scraperSwitchers.toString() + '\n\n' + scraperDataLinks.toString() + '\n\n' +
+      [scraperScripts, scraperBracket, scraperDig, scraperDataArrays, scraperDataList, scraperWhen].map(function (f) { return f.toString(); }).join('\n\n') + '\n\n' + body(scraperEngine);
   }
   function manifestJson() {
     var hostName = new URL(S.site).hostname;
@@ -779,7 +849,11 @@
       edit(function (l) {
         l.item = sel;
         if (!l.kind) l.kind = kind;
-        if (one) { if (!l.title) l.title = guessTitle(one); if (!l.link) l.link = guessLink(one); if (!l.poster) l.poster = guessPoster(one); }
+        if (one) {
+          if (!l.title) l.title = guessTitle(one);
+          if (!l.link) l.link = guessLink(one);
+          if (!l.poster && !(l.kind === 'sport' && one.querySelectorAll('img').length > 1)) l.poster = guessPoster(one); // two logos: not a match picture
+        }
       });
     };
     if (!L || !L.item) {
@@ -789,7 +863,15 @@
       return;
     }
     var items = listItems(L), first = items[0];
+    if (L.data) return dataCards(c, L, kind, edit);
     c.appendChild(el('div', { class: 'found' }, items.length + ' cards found (outlined in green) · ', selInput(L.item, typeCards)));
+    // Cards drawn by the page's script are not in the page Fanoos downloads; their data often is.
+    var raw = rawHtml();
+    if (raw != null && items.length && rawCount(raw, L.item) === 0) {
+      var map = dataMapping(first, L, kind);
+      c.appendChild(el('div', { class: 'bad' }, '⚠ These cards are drawn by the page\'s script: they are not in the page Fanoos downloads, so the addon finds none. ',
+        map ? btn('Read them from the page data', function () { edit(function (l) { l.data = map; }); }, 'small') : 'Their data is not in the page either.'));
+    }
     var distinct = L.link ? distinctLinks(items, L.link) : 0;
     if (items.length >= 3 && distinct < items.length / 2) {
       c.appendChild(el('div', { class: 'bad' }, '⚠ Only ' + distinct + ' of ' + items.length + ' cards have their own link: Fanoos would show ' + distinct +
