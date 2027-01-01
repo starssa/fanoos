@@ -769,10 +769,25 @@
         });
       });
     }, 'primary'));
-    if (!L || !L.item) return;
+    // The cards' selector can be typed too (when picking does not find them): the first card it matches gets its
+    // title, page and poster guessed, as a picked card does; every field below can then be typed or picked.
+    var typeCards = function (sel) {
+      if (!sel) return;
+      var one = qs(sel);
+      edit(function (l) {
+        l.item = sel;
+        if (!l.kind) l.kind = kind;
+        if (one) { if (!l.title) l.title = guessTitle(one); if (!l.link) l.link = guessLink(one); if (!l.poster) l.poster = guessPoster(one); }
+      });
+    };
+    if (!L || !L.item) {
+      var ci = selInput('', typeCards);
+      ci.placeholder = 'not set: pick a card above, or type its selector (article.post) then Enter';
+      c.appendChild(el('div', { class: 'field' }, el('span', { class: 'lbl' }, 'Cards'), ci, el('span', { class: 'sample' }, '—')));
+      return;
+    }
     var items = listItems(L), first = items[0];
-    c.appendChild(el('div', { class: 'found' }, items.length + ' cards found (outlined in green) · ',
-      selInput(L.item, function (sel) { if (sel) edit(function (l) { l.item = sel; }); })));
+    c.appendChild(el('div', { class: 'found' }, items.length + ' cards found (outlined in green) · ', selInput(L.item, typeCards)));
     var distinct = L.link ? distinctLinks(items, L.link) : 0;
     if (items.length >= 3 && distinct < items.length / 2) {
       c.appendChild(el('div', { class: 'bad' }, '⚠ Only ' + distinct + ' of ' + items.length + ' cards have their own link: Fanoos would show ' + distinct +
@@ -789,8 +804,8 @@
       };
     };
     // The fields of this kind of card, each picked inside one card (title, link and poster are guessed with the card).
-    if (first) KIND_FIELDS[kind].forEach(function (kf) {
-      var key = kf[0], val = readField(first, L[key]);
+    KIND_FIELDS[kind].forEach(function (kf) { // shown even when no card matches yet, to type them
+      var key = kf[0], val = first ? readField(first, L[key]) : '';
       var r = listField(key, kf[1], val, repick(key, kf[1]), /link|watch/i.test(key) && val ? absUrl(val, location.href) : '');
       if (L[key] && key !== 'link') r.appendChild(btn('×', function () { edit(function (l) { delete l[key]; }); }, 'small'));
       c.appendChild(r);
