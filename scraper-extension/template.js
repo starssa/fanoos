@@ -86,6 +86,12 @@ function scraperSources(nodes, html, base, abs) {
     s = s.replace(/\\u([0-9a-fA-F]{4})/g, function (m, h) { return String.fromCharCode(parseInt(h, 16)); }).replace(/\\+\//g, '/').replace(/\\(["'])/g, '$1');
     // A player frame written as text in a script (window.sources = ["<iframe src=…>"]): whatever its address looks like.
     (s.match(/<iframe\b[^>]*\ssrc=["'][^"']+/gi) || []).forEach(function (t) { var u = toUrl(t); if (u) add('Player', u); });
+    // A channel / server list in a script ({name: "CH 1", url: "https://…"}, or just url: / src: / file:): every address
+    // given as a url is a source, named after its entry when it has a name.
+    var entry = /\b(?:name|title|label)\s*:\s*["']([^"'\n]{1,40})["'][^{}\n]*?\b(?:url|src|file|link|embed|iframe)\s*:\s*["'](https?:\/\/[^"'\s]+)["']/g, em;
+    while ((em = entry.exec(s))) add(em[1], em[2]);
+    var bare = /\b(?:url|src|file|embed|iframe)\s*:\s*["'](https?:\/\/[^"'\s]+)["']/g;
+    while ((em = bare.exec(s))) if (PLAYERISH.test(em[1]) || /\.php(\?|$)|\.html?\?/i.test(em[1])) add('Player', em[1]);
     (s.match(/https?:\/\/[^"'\s<>\\`]+/g) || []).forEach(function (u) {
       u = u.replace(/[),;\]}]+$/, '');
       if (host(u) === host(base) || NOT_PLAYER.test(host(u)) || !PLAYER_PATH.test(u.replace(/^https?:\/\/[^\/]+/, ''))) return;
