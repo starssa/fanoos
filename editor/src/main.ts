@@ -2,6 +2,8 @@
 import './studio.css';
 import { EditorView, basicSetup } from 'codemirror';
 import { EditorState } from '@codemirror/state';
+import { keymap } from '@codemirror/view';
+import { openSearchPanel } from '@codemirror/search';
 import { javascript } from '@codemirror/lang-javascript';
 import { json } from '@codemirror/lang-json';
 import { oneDark } from '@codemirror/theme-one-dark';
@@ -52,7 +54,7 @@ function stateFor(s: Sel, text: string): EditorState {
     const isJson = s.kind === 'repo' || /\.json$/.test(s.kind === 'file' ? s.file : '');
     states[k] = EditorState.create({
       doc: text,
-      extensions: [basicSetup, oneDark, isJson ? json() : javascript(), EditorView.lineWrapping,
+      extensions: [basicSetup, keymap.of([{ key: 'Mod-h', run: openSearchPanel }]), oneDark, isJson ? json() : javascript(), EditorView.lineWrapping,
         EditorView.updateListener.of((u) => { if (u.docChanged) onEdit(u.state.doc.toString()); })],
     });
   }
@@ -341,7 +343,10 @@ root.appendChild(h('header', { class: 'top' },
     }), fileInput)));
 root.appendChild(h('div', { class: 'workspace' },
   tree,
-  h('main', { class: 'code' }, h('div', { class: 'code-head' }, fileTitle, problems), editorHost, help),
+  h('main', { class: 'code' }, h('div', { class: 'code-head' }, fileTitle,
+    // CodeMirror's search panel: find (with case / regexp / whole word), replace, replace all. Also Ctrl+F or Ctrl+H.
+    h('button', { class: 'mini', title: 'Find and replace in this file (Ctrl+F / Ctrl+H)', onclick: () => { openSearchPanel(view); } }, '🔍 Find & replace'),
+    problems), editorHost, help),
   previewEl));
 
 open(sel);

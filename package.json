@@ -20,6 +20,8 @@
     "scraper": "node tools/build-scraper.mjs"
   },
   "dependencies": {
+    "@codemirror/search": "^6.7.3",
+    "@codemirror/view": "^6.44.5",
     "hls.js": "^1.5.15",
     "jszip": "^3.10.1"
   },

@@ -123,3 +123,9 @@ body { overflow: hidden; }
 
 /* The episode an episode card opened. */
 .card.selected .poster { box-shadow: 0 0 0 2px #e50914; }
+
+/* Find & replace panel (CodeMirror): readable fields and buttons. */
+.cm-panel.cm-search { padding: 8px 10px; font-size: 14px; }
+.cm-panel.cm-search input.cm-textfield { font-size: 14px; padding: 4px 8px; min-width: 220px; }
+.cm-panel.cm-search button.cm-button { font-size: 13px; padding: 3px 10px; }
+.cm-panel.cm-search label { font-size: 13px; }
