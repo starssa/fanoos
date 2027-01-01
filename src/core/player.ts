@@ -27,8 +27,6 @@ export class Player {
   private hls: Hls | null = null;
   /** Adaptive (HLS) streams don't go above this height; 0 = no limit. */
   maxHeight = 0;
-  /** Skip the computer relay for this play (TVs try the address directly first). */
-  direct = false;
   private blobs: string[] = [];
   // YouTube: official embed driven through its postMessage API (no stream extraction).
   private yt: HTMLIFrameElement | null = null;
@@ -156,8 +154,8 @@ export class Player {
     // A file found inside a host's player (e.g. Mixdrop) is only served with that player as Referer:
     // Android plays it through the app's relay, the desktop app adds the Referer to its requests.
     const referer = link.headers && link.headers.Referer && (link.kind === 'file' || link.kind === 'hls') ? link.headers.Referer : '';
-    const relay = referer && !this.direct ? await relayUrl(link.url, referer) : '';
-    if (referer && !relay && !this.direct) await allowReferer(link.url, referer);
+    const relay = referer ? await relayUrl(link.url, referer) : '';
+    if (referer && !relay) await allowReferer(link.url, referer);
     const loaded = new Promise<void>((res, rej) => {
       const done = (err?: Error) => {
         clearTimeout(t);

@@ -84,31 +84,22 @@ function shellUrl(req: HttpRequest, bin: boolean): string {
 // Android: the app's video relay on 127.0.0.1 (LocalProxy) fetches a video with a Referer and passes it back as a
 // normal HTTP server would (byte ranges included), so the player can seek and resume.
 let relayPort = 0;
-// TVs (Samsung/LG) can't send a Referer: a computer running serve-repo.py relays for them (set when its
-// repository is added: repo.json says "relay": true).
-let lanRelay = '';
-try { lanRelay = localStorage.getItem('fanoos.lanRelay') || ''; } catch { /* storage off */ }
-export const getLanRelay = () => lanRelay;
-export function setLanRelay(origin: string) {
-  lanRelay = origin.replace(/\/+$/, '');
-  try { if (lanRelay) localStorage.setItem('fanoos.lanRelay', lanRelay); else localStorage.removeItem('fanoos.lanRelay'); } catch { /* storage off */ }
-}
+// The app works on its own: no relay through a computer (an older version saved one; forget it).
+try { localStorage.removeItem('fanoos.lanRelay'); } catch { /* storage off */ }
 const nativeReferer = () => shell === 'android' || !!(w.fanoosNative && w.fanoosNative.setReferer);
 export const relayAddress = (url: string, referer: string) =>
-  (relayPort ? 'http://127.0.0.1:' + relayPort + '/s' : lanRelay + '/relay') + '?u=' + encodeURIComponent(url) + '&r=' + encodeURIComponent(referer);
+  'http://127.0.0.1:' + relayPort + '/s?u=' + encodeURIComponent(url) + '&r=' + encodeURIComponent(referer);
 /** The relay address for this video, or '' where there is no relay (not Android). */
 export async function relayUrl(url: string, referer: string): Promise<string> {
-  if (shell !== 'android') return !nativeReferer() && lanRelay ? relayAddress(url, referer) : '';
+  if (shell !== 'android') return '';
   if (!relayPort) {
     try { relayPort = parseInt(await (await fetch(new URL('__streamport', location.href).href)).text(), 10) || 0; } catch { relayPort = 0; }
   }
   return relayPort ? relayAddress(url, referer) : '';
 }
 
-/** Videos that need a Referer can play: the apps send it themselves, TVs through a computer's relay. */
-export const canSendReferer = () => nativeReferer() || !!lanRelay;
-/** This TV sends Referer-needing videos through a computer (tried only after the direct address fails). */
-export const usesLanRelay = () => !!lanRelay && !nativeReferer();
+/** Videos that need a Referer: the apps send it themselves; TVs try without it. */
+export const canSendReferer = () => nativeReferer();
 
 export async function allowReferer(url: string, referer: string): Promise<boolean> {
   let host = '';
@@ -140,14 +131,6 @@ export async function httpRequest(req: HttpRequest): Promise<HttpResponse> {
       const r = await cap.request({ url: req.url, method: req.method || 'GET', headers: req.headers || {}, data: req.body, responseType: 'text' });
       return { status: r.status, headers: r.headers || {}, body: typeof r.data === 'string' ? r.data : JSON.stringify(r.data), url: r.url || req.url };
     }
-  }
-  // TVs: a request with a Referer (video hosts' pages check it) goes through the computer's relay, which sends it.
-  if (lanRelay && !nativeReferer() && req.headers && Object.keys(req.headers).some((k) => /^referer$/i.test(k))) {
-    try {
-      const rr = await fetch(lanRelay + '/fetch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(req) });
-      const j = await rr.json();
-      if (j && !j.error) return { status: j.status, headers: j.headers || {}, body: j.body, url: j.url || req.url };
-    } catch { /* relay off: try directly */ }
   }
   // Browser, Tizen (<access origin="*">), webOS: plain fetch.
   const r = await fetch(req.url, { method: req.method || 'GET', headers: req.headers, body: req.body });

@@ -1,7 +1,7 @@
 import { h, toast } from '../dom';
 import { button, header } from '../components';
 import { db, deleteDatabase } from '../../core/storage';
-import { canOpenExternal, platform, isTV, shell, getLanRelay } from '../../core/platform';
+import { canOpenExternal, platform, isTV, shell } from '../../core/platform';
 import { getExternalApp, getMaxQuality, getPlayerMode, setExternalApp, setMaxQuality, setPlayerMode, type ExternalApp, type PlayerMode } from '../prefs';
 import { APP_VERSION, HOST_API_VERSION } from '../../core/types';
 import { ACCENTS, SIZES, THEMES, loadTheme, saveTheme } from '../theme';
@@ -69,7 +69,6 @@ export function renderSettings(el: HTMLElement) {
     info('Version', APP_VERSION),
     info('Platform', platform + (isTV ? ' (TV mode)' : '')),
     info('Addon API', String(HOST_API_VERSION)),
-    getLanRelay() ? info('Video relay', getLanRelay() + ' (serve-repo.py on your computer: plays videos that need a Referer)') : null,
     h('div', { class: 'actions', style: { marginTop: '20px' } },
       button('Clear watch history', async () => { await db.clear('history'); toast('History cleared'); }),
       button('Clear saved titles', async () => { await db.clear('favorites'); toast('Saved titles cleared'); }),

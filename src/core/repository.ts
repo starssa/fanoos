@@ -1,7 +1,7 @@
 // Repositories: a repo.json listing addon zips (Kodi: addons.xml + zips; CloudStream: repo.json -> plugins.json).
 import JSZip from 'jszip';
 import { kv } from './storage';
-import { httpBinary, httpRequest, setLanRelay } from './platform';
+import { httpBinary, httpRequest } from './platform';
 import { addons } from './addon-manager';
 import { compareVersions } from './util';
 import type { AddonType, InstalledAddon } from './types';
@@ -44,7 +44,6 @@ function parseIndex(text: string, url: string, resolve: (u: string) => string): 
   try { j = JSON.parse(text); } catch { throw new Error('Not valid JSON'); }
   if (!j || !Array.isArray(j.addons)) throw new Error('Not a Fanoos repository: repo.json must contain an "addons" list');
   // A computer's repository that also relays videos for TVs (serve-repo.py): use it for videos needing a Referer.
-  if (j.relay === true && /^http:\/\/(\d+\.\d+\.\d+\.\d+|[\w-]+\.local)(:\d+)?\//i.test(url)) setLanRelay(url.replace(/^(https?:\/\/[^/]+).*$/, '$1'));
   return {
     url,
     name: j.name || url,

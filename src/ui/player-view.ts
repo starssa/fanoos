@@ -6,7 +6,7 @@ import { Player } from '../core/player';
 import { knownEmbed, webPlayer } from '../core/embeds';
 import { addons } from '../core/addon-manager';
 import { library } from '../core/library';
-import { canOpenExternal, httpRequest, usesLanRelay, isKey, isTV, NotInstalledError, openExternal, platform, shell } from '../core/platform';
+import { canOpenExternal, httpRequest, isKey, isTV, NotInstalledError, openExternal, platform, shell } from '../core/platform';
 import { EXTERNAL_APPS, getExternalApp, getMaxQuality, getPlayerMode, qualityOf, type ExternalApp } from './prefs';
 import { toast } from './dom';
 import { errMsg } from '../core/util';
@@ -337,13 +337,11 @@ export async function openPlayer(opts: { addonId: string; item: MediaDetails; ep
   }
 
   // Try sources in order; fall back to the next one on failure (like CloudStream's auto-select).
-  const tryPlay = async (i: number, at: number, viaPc = false): Promise<void> => {
+  const tryPlay = async (i: number, at: number): Promise<void> => {
     if (player !== p) return;
     current = i;
     buttons.forEach((b, g) => b.classList.toggle('active', groupOf[i] === g));
     status.textContent = 'Loading ' + res.links[i].name + '…';
-    const pcCan = !!(res.links[i].headers && res.links[i].headers!.Referer) && usesLanRelay();
-    p.direct = pcCan && !viaPc; // TV: straight from the TV first, the computer only if the host refuses
     try {
       await p.play(res.links[i], res.subtitles || [], at);
       status.textContent = '';
@@ -366,7 +364,6 @@ export async function openPlayer(opts: { addonId: string; item: MediaDetails; ep
       // Dailymotion's embed can't be remote-controlled: keep focus on Close so Return still works.
       (p.isYouTube && isTV ? surface : p.isEmbed ? overlay!.querySelector<HTMLElement>('.icon-btn')! : video).focus();
     } catch (e) {
-      if (pcCan && !viaPc) return tryPlay(i, at, true);
       console.warn('[Fanoos] source failed: ' + res.links[i].name + ' (' + res.links[i].kind + ') ' + res.links[i].url + ' → ' + errMsg(e)); // shows in adb logcat
       if (i + 1 < res.links.length) return tryPlay(i + 1, at);
       status.textContent = 'All sources failed (' + errMsg(e) + ')';

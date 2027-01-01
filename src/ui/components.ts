@@ -36,14 +36,35 @@ export function button(label: string, onClick: () => unknown, cls = '', ic?: str
 export const LIVE = /live|مباشر|جاري|الآن|en direct|in progress|^\d+'$/i;
 export const ENDED = /ended|finished|انتهت|انتهى|^ft$|full.?time|terminé/i;
 
+// Posters load when their card comes near the screen (TVs run out of picture memory and drop some when every row's
+// posters load at once), and a failed one is tried once more a moment later (slow TV connections) before it is hidden.
+let nearScreen: IntersectionObserver | null = null;
+export function setPicture(img: HTMLImageElement, url?: string) {
+  if (!url) return;
+  let tries = 0;
+  img.onerror = () => {
+    if (tries++ >= 1) { img.style.visibility = 'hidden'; return; }
+    setTimeout(() => { img.removeAttribute('src'); img.src = url; }, 1500 + Math.random() * 1500);
+  };
+  const w = window as unknown as { IntersectionObserver?: typeof IntersectionObserver };
+  if (!w.IntersectionObserver) { img.src = url; return; }
+  if (!nearScreen) nearScreen = new IntersectionObserver((seen) => seen.forEach((e) => {
+    if (!e.isIntersecting) return;
+    const el = e.target as HTMLImageElement;
+    nearScreen!.unobserve(el);
+    if (el.dataset.src) { el.src = el.dataset.src; delete el.dataset.src; }
+  }), { rootMargin: '600px' });
+  img.dataset.src = url;
+  nearScreen.observe(img);
+}
+
 /** A match without its own picture: "logo VS logo" from its two teams (null otherwise). */
 export function versus(item: MediaItem): HTMLElement | null {
   const teams = item.teams || [];
   if (item.poster || teams.length < 2) return null;
   return h('div', { class: 'vs' }, ...teams.slice(0, 2).map((t) => {
     const logo = h('img', { alt: '', loading: 'lazy' });
-    logo.onerror = () => { logo.style.visibility = 'hidden'; };
-    if (t.logo) logo.src = t.logo;
+    setPicture(logo, t.logo);
     return h('div', { class: 'vs-team' }, logo, h('span', {}, t.name || ''));
   }), h('b', { class: 'vs-word' }, 'VS'));
 }
@@ -52,8 +73,7 @@ export const statusBadge = (st: string) => h('div', { class: 'card-badge' + (LIV
 export function card(item: MediaItem, addonId: string, progress?: number): HTMLButtonElement {
   const kind = item.type;
   const img = h('img', { alt: '', loading: 'lazy', decoding: 'async' });
-  img.onerror = () => { img.style.visibility = 'hidden'; };
-  if (item.poster) img.src = item.poster;
+  setPicture(img, item.poster);
   const key = addonId + '|' + item.id;
   const open = () => {
     rememberPosition(key);
