@@ -250,6 +250,17 @@
     if (/:has\(/.test(v)) status('⚠ :has() does not work on older TV boxes. Use "A || B" instead: the first selector that finds something, e.g. #episodes-tab article.postEp || article.postEp', 'bad');
   }
   // An editable selector: "selector · attribute" for a field, or a bare selector (items).
+  // A box for a value that is not a selector (pagination, search address, watch pattern). check(v) returns an error or ''.
+  function textInput(value, placeholder, check, onSave) {
+    var inp = el('input', { class: 'selin', value: value || '', placeholder: placeholder, spellcheck: 'false', title: placeholder + ' (Enter to save)' });
+    inp.setAttribute('dir', 'ltr');
+    inp.addEventListener('change', function () {
+      var v = inp.value.trim(), bad = check ? check(v) : '';
+      if (bad) { inp.value = value || ''; return status(bad, 'bad'); }
+      onSave(v);
+    });
+    return inp;
+  }
   function selInput(value, onSave, withAttr) {
     var inp = el('input', { class: 'selin', value: value, spellcheck: 'false',
       title: withAttr ? 'selector · attribute — join several with " & " (their texts are put together); attributes with | mean "or" (Enter to save)' : 'CSS selector (Enter to save)' });
@@ -774,9 +785,15 @@
     });
     function listField(key, label, sample, rp, copy) {
       // ri 0 edits S.list in place; another row edits its own copy (made on the first change).
-      if (cardsFrom(ri) < 0) return fieldRow(label, L[key], sample, rp, copy, L.item);
+      var typed = function (s2, nf) { // same as edit(), inside the save that is already running
+        var x = nodes(s2)[ri].n;
+        if (x.list) { x.list[key] = nf; return; }
+        if (cardsFrom(ri, s2) < 0) { (s2.list || (s2.list = {}))[key] = nf; return; }
+        x.list = JSON.parse(JSON.stringify(lineList(ri, s2) || {})); delete x.cardsOf; x.list[key] = nf;
+      };
+      if (cardsFrom(ri) < 0) return fieldRow(label, L[key], sample, rp, copy, L.item, typed);
       var f = L[key] ? JSON.parse(JSON.stringify(L[key])) : null;
-      var r = fieldRow(label, f, sample, rp, copy, L.item);
+      var r = fieldRow(label, f, sample, rp, copy, L.item, typed);
       var inp = r.querySelector('input.selin');
       if (inp) inp.addEventListener('change', function () { if (f) edit(function (l) { l[key] = f; }); });
       return r;
@@ -784,7 +801,13 @@
     // Pagination: click the site's "next page" link once; this row (and its tabs) gets More (an arrow in Fanoos).
     var pg = L.pager;
     c.appendChild(el('div', { class: 'field' }, el('span', { class: 'lbl' }, 'Pagination'),
-      el('code', {}, pg ? (pg.query ? '?' + pg.query + '={page}' : pg.suffix) : 'not set'),
+      // ?page={page} (a query value) or /page/{page}/ (the end of the address); empty: no pagination.
+      textInput(pg ? (pg.query ? '?' + pg.query + '={page}' : pg.suffix) : '', 'not set: pick, or type ?page={page} or /page/{page}/', function (v) {
+        return !v || /^\?[^=&\s]+=\{page\}$/.test(v) || (v.indexOf('{page}') >= 0 && v.charAt(0) === '/') ? '' : 'Pagination: ?name={page} or /…{page}…/ (with {page} where the number goes)';
+      }, function (v) {
+        var q = /^\?([^=&\s]+)=\{page\}$/.exec(v);
+        edit(function (l) { if (!v) delete l.pager; else l.pager = q ? { query: q[1] } : { suffix: v }; });
+      }),
       el('span', { class: 'sample' }, pg ? scraperPagerApply(row.url, pg).replace('{page}', '2').slice(0, 70) : 'click the Next › link (or page 2)'),
       btn('Pick', function () {
         pick('Click the next-page link (Next, ›, » or 2)', function (t) {
@@ -903,7 +926,9 @@
       status(same ? 'Search saved — results use the same cards (' + same + ' found).' : 'Search saved. The cards look different: pick one result card below.', same ? 'ok' : 'bad');
     }, 'primary')));
     if (!S.search) return;
-    c.appendChild(el('div', { class: 'found' }, 'Search URL: ', el('code', {}, S.search.url)));
+    c.appendChild(el('div', { class: 'found' }, 'Search URL: ', textInput(S.search.url, 'https://site/?s={query}', function (v) {
+      return /^https?:\/\//.test(v) && v.indexOf('{query}') >= 0 ? '' : 'Search URL: a full address with {query} where the words go';
+    }, function (v) { set(function (s) { s.search.url = v; }); })));
     c.appendChild(btn(S.search.item ? 'Re-pick a result card' : 'Results look different? Pick a result card', function () {
       pick('Click one search result card', function (target) {
         var item = findItem(target);
@@ -982,11 +1007,11 @@
       }
     }
     c.appendChild(showOn(el('div', { class: 'field' }, el('span', { class: 'lbl' }, 'Seasons'),
-      se ? selInput(se.item, function (sel) { if (sel) set(function (s) { s.details.seasons.item = sel; }); }) : el('code', {}, 'not set (optional)'), el('span', { class: 'sample' }, seInfo),
+      selInput(se ? se.item : '', function (sel) { if (sel) set(function (s) { s.details.seasons = s.details.seasons || { link: { sel: '', attr: 'href|data-href|data-url' }, title: { sel: '', attr: 'text' } }; s.details.seasons.item = sel; }); }), el('span', { class: 'sample' }, seInfo),
       btn('Pick', pickSeasons, 'small'),
       se ? btn('×', function () { set(function (s) { delete s.details.seasons; }); }, 'small') : null), function () { return se ? matches('', se.item) : []; }));
     var epRow = el('div', { class: 'field' }, el('span', { class: 'lbl' }, 'Episodes'),
-      ep ? selInput(ep.item, function (sel) { if (sel) set(function (s) { s.details.episodes.item = sel; }); }) : el('code', {}, 'not set'), el('span', { class: 'sample' }, ep ? epCount + ' found' : '—'),
+      selInput(ep ? ep.item : '', function (sel) { if (sel) set(function (s) { s.details.episodes = s.details.episodes || { link: { sel: '', attr: 'href' }, title: { sel: '', attr: 'text' } }; s.details.episodes.item = sel; }); }), el('span', { class: 'sample' }, ep ? epCount + ' found' : '—'),
       btn('Pick', function () {
         pick('Click one episode link', function (t) {
           var item = findItem(t, 2);
@@ -1011,7 +1036,8 @@
     // An optional field of the seasons / episodes, with × to drop it.
     function innerField(key, fld, label, itemSel, node, hint) {
       var obj = S.details[key], f = obj[fld];
-      var r = fieldRow(label, f, f ? (node ? readField(node, f) : '') : hint, pickInside(key, itemSel, label.toLowerCase(), fld), null, itemSel);
+      var r = fieldRow(label, f, f ? (node ? readField(node, f) : '') : hint, pickInside(key, itemSel, label.toLowerCase(), fld), null, itemSel,
+        function (s2, nf) { s2.details[key][fld] = nf; });
       if (f) r.appendChild(btn('×', function () { set(function (s) { delete s.details[key][fld]; }); }, 'small'));
       return r;
     }
@@ -1021,7 +1047,8 @@
       var firstSe = allSe.filter(function (n) {
         return n.matches('.active,.selected,.current,.is-active,[aria-selected=true],[aria-current]') || n.querySelector('.active,.selected,.current,.is-active,[aria-selected=true],[aria-current]');
       })[0] || allSe[0];
-      c.appendChild(fieldRow('Season title', se.title, firstSe ? readField(firstSe, se.title) : '', pickInside('seasons', se.item, 'season title'), null, se.item));
+      c.appendChild(fieldRow('Season title', se.title, firstSe ? readField(firstSe, se.title) : '', pickInside('seasons', se.item, 'season title'), null, se.item,
+        function (s2, nf) { s2.details.seasons.title = nf; }));
       c.appendChild(innerField('seasons', 'number', 'Season number', se.item, firstSe, 'optional: else the number in its title'));
     }
     if (ep) {
@@ -1193,7 +1220,8 @@
     if (watchUrlHere && watchUrlHere !== location.href) { S.watchPage = { url: watchUrlHere.split('#')[0], from: location.href }; save(); }
     c.appendChild(el('h4', {}, '① Watch link → watch page'));
     c.appendChild(el('p', { class: 'help' }, 'On a movie or episode page, pick the link or player frame that leads to the page holding the servers. The addon opens that page for every title and reads its sources.'));
-    c.appendChild(fieldRow('Watch link', W || null, watchUrlHere ? watchUrlHere.slice(0, 80) : onWatch ? '(on the title page)' : '', pickWatch, watchUrlHere));
+    c.appendChild(fieldRow('Watch link', W || null, watchUrlHere ? watchUrlHere.slice(0, 80) : onWatch ? '(on the title page)' : '', function () { pickWatch(S.pageKind); }, watchUrlHere, null,
+      function (s2, nf) { var k = S.pageKind; if (PAGE_FIELDS[k]) { s2.pages = s2.pages || {}; (s2.pages[k] = s2.pages[k] || {}).watch = nf; } else s2.details.watch = nf; }));
     if (watchUrlHere && watchUrlHere !== location.href) {
       c.appendChild(el('div', { class: 'found' }, 'Watch page of this title: ', copyable(el('code', {}, watchUrlHere.slice(0, 80)), watchUrlHere), ' ',
         btn('Open it', function () { location.href = watchUrlHere; }, 'small')));
@@ -1212,7 +1240,9 @@
       var pat = scraperWatchPattern(from, location.href);
       if (pat && S.links.pattern !== pat) { S.links.pattern = pat; save(); }
     }
-    if (S.links.pattern) c.appendChild(el('div', { class: 'found' }, 'Watch pages: ', el('code', {}, S.links.pattern.slice(0, 90)),
+    if (S.links.pattern) c.appendChild(el('div', { class: 'found' }, 'Watch pages: ', textInput(S.links.pattern, 'https://site/watch/{1}/', function (v) {
+      return /^https?:\/\//.test(v) ? '' : 'Watch pages: a full address, {1} {2}… = parts of the title address';
+    }, function (v) { set(function (x) { x.links.pattern = v; }); }),
       ' — the addon opens this for every title ({n} = part n of the title address)' + (W ? ', when the Watch link gives nothing' : '') + '. ',
       btn('Forget', function () { set(function (x) { delete x.links.pattern; }); }, 'small')));
     // No Watch link here: the watch page the addon finds by itself (an obvious "Watch" link).
